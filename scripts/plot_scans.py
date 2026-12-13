@@ -92,9 +92,10 @@ def main() -> None:
     r = m["ranges"][a:b]
     half = 45.0
     cx, cy = pose[0] - x0, pose[1] - y0
-    ax_scan.imshow(hs, extent=local, cmap="gray", vmin=-0.2, vmax=1.1, interpolation="none")
+    # Faint background so the points carry the panel.
+    ax_scan.imshow(hs, extent=local, cmap="gray", vmin=-0.2, vmax=1.1, alpha=0.35)
     sc = ax_scan.scatter(
-        pts[:, 0] - x0, pts[:, 1] - y0, c=r, s=0.4, cmap=RANGE_CMAP, vmin=0, vmax=40,
+        pts[:, 0] - x0, pts[:, 1] - y0, c=r, s=0.8, cmap=RANGE_CMAP, vmin=0, vmax=40,
         linewidths=0, rasterized=True,
     )  # fmt: skip
     arrows(ax_scan, np.array([[cx, cy, 0, 0, 0, pose[5]]]), MAPPING, 6.0, None)
@@ -102,9 +103,11 @@ def main() -> None:
     ax_scan.set_ylim(cy - half, cy + half)
     ax_scan.set_aspect("equal")
     ax_scan.set_xlabel("easting (m)")
+    ax_scan.set_ylabel("northing (m)")
     ax_scan.set_title(f"(b) One scan, {b - a:,} points", fontsize=9, loc="left")
     cb = fig.colorbar(sc, ax=ax_scan, shrink=0.8, pad=0.02)
     cb.set_label("range (m)", fontsize=8)
+    cb.ax.tick_params(labelsize=7, colors=TEXT2)
     cb.outline.set_visible(False)
 
     # (c) kept ground hits per scan vs range
@@ -123,6 +126,8 @@ def main() -> None:
     ax_hist.legend(fontsize=7, frameon=False)
     for ax in (ax_site, ax_scan, ax_hist):
         ax.tick_params(labelsize=7, colors=TEXT2)
+        ax.xaxis.label.set_size(8)
+        ax.yaxis.label.set_size(8)
         for sp in ("top", "right"):
             ax.spines[sp].set_visible(False)
     ax_hist.grid(axis="y", color="#e6e6e6", linewidth=0.6)
