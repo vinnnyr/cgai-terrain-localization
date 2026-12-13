@@ -210,6 +210,57 @@ METHODOLOGY
    (adjustable detrend, patch size, search radius and grid spacing; select a
    location to see its patch and NCC surface).
 
+11. LiDAR simulator (branch lidar-sampling)
+   Ray-march simulated scans against the DTM. Code: src/terrain_localization/
+   terrain.py (+ later modules), tests in tests/.
+   Decisions (2026-12-13): sensor OS1-32 (Rev 7 datasheet); mount 0.70 m
+   above the wheel-contact plane, centred; rotation noise on mapping poses
+   (sigma 0.1 deg roll/pitch/yaw); poses sampled only in the drivable area
+   (section 5) intersected with DSM - DTM < 0.3 m, eroded 2 m.
+   a. Terrain query h(x, y), grad h (checkpoint 1)
+      - Why continuous: rays hit the ground at arbitrary (x, y), not at cell
+        centres. Sampling the raw grid gives terraced, artifact-laden scans,
+        nowhere near real lidar. [Later steps also need a slope everywhere:
+        step bound, normals.]
+      - Grid mapping: the GeoTIFF origin is a cell corner, values sit at cell
+        centres: u = (x - left)/cell - 1/2, v = (top - y)/cell - 1/2.
+        [Rows grow southward, so dh/dy = -(1/cell) dh/dv.]
+      - Interpolant: cubic convolution (Keys 1981, a = -1/2,
+        doi:10.1109/TASSP.1981.1163711), chosen over bilinear or a global
+        spline because it
+          * interpolates (passes through the measured DTM values),
+          * has a continuous gradient (C1),
+          * is local (4x4 stencil), so cheap on 17 M cells.
+      - Nodata: we refuse to make up data. [Height AND gradient are NaN for
+        any query within 2 cells (0.5 m) of a nodata cell; the marcher must
+        treat NaN as "left known terrain", not as a hit or a miss.]
+      - Tests: plane and paraboloid at 500 random off-grid points (height and
+        gradient to 1e-9; Keys reproduces quadratics exactly), cell-centre
+        pass-through, NaN off-grid / at edge / near nodata. Speed on the real
+        DTM: ~1.5 M queries/s, no NaNs in the 2 m-eroded open area.
+
+   b. Why z - h is not a distance; slope bound L (checkpoint 2)
+      - Plane of slope s = tan(theta), point P a vertical gap f above it: the
+        perpendicular distance is d = f cos(theta) = f / sqrt(1 + s^2), so f
+        overestimates the distance by sqrt(1 + s^2). Stepping by f can tunnel.
+      - General: along a unit ray, |df/dt| <= sqrt(1 + |grad h|^2)
+        (Cauchy-Schwarz), so the step f / sqrt(1 + L^2), L = max |grad h|,
+        can never cross the terrain.
+      - L from Terrain.slope_stats (cell centres):
+                          p99    p99.9   max (L)
+          open area       0.42   0.67    2.37 (67 deg)
+          interior (2 m)  0.31   0.50    1.41
+          all valid       0.54   0.85    3.58 (74 deg), sqrt(1+L^2) = 3.72
+        Max is a handful of near-vertical cells (both maxima at
+        E 470685, N 7197066).
+      - Decision: L = 1.1 x valid max (~3.9). Rays fly over all terrain within
+        range, not just open ground; the margin covers slopes between cell
+        centres. Not p99.9: it breaks the guarantee exactly at sharp features
+        (tee edges, banks), which are what localisation relies on. If too
+        slow, use a per-tile L instead (still safe).
+      - Early exit: a ray with world d_z >= 0 above the highest terrain in
+        range can never hit. Upward sensor beams can still hit (robot pitch,
+        rising ground), so they cannot be skipped a priori.
 
 OPEN QUESTIONS / TODO
 ---------------------
