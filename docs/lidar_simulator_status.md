@@ -1,68 +1,73 @@
 # LiDAR simulator status
 
-As of 2026-12-13. Branch `lidar-sampling`. Paper due 2026-12-14, 11:59 pm ET.
+As of 2026-12-13, 13:00 ET. Branch `lidar-sampling`. Paper due 2026-12-14, 11:59 pm ET.
 Shared copy: https://claude.ai/artifact/RFVerDCTURx6PDv6iefYfy
 
 ## Summary
 
-Two of eight checkpoints are done and committed; checkpoint 3, the single-ray
-marcher, is in progress with its tests written. Progress is slower than the
-planned two hours for all eight, so the remaining six need a faster pace.
-
-The simulator ray-marches a simulated Ouster OS1-32 on a Clearpath Husky against
-the Midnight Sun Golf Course DTM (0.25 m), producing a mapping set with true and
-noisy poses and a separate localization set.
+The simulator is complete: both scan sets (240 scans each, about 16,200 points
+per scan) are in `data/processed/` and the figure is `figures/lidar_scans.pdf`.
+Checkpoint 7 (Open3D validation) was dropped in the revised plan and is future
+work. Who wrote what is logged per commit in `AI_USE.md`.
 
 ## Progress by checkpoint
 
-| # | Checkpoint | Delivers | Status | Commit |
+| # | Checkpoint | Status | Core logic | Commit |
 |---|---|---|---|---|
-| 1 | Terrain query | Bicubic h(x, y) and gradient, open-ground masks, 7 tests | Done | e7787dc |
-| 2 | Why z - h is not a distance | sqrt(1 + s^2) derivation; slope bound L | Done | fdd22b1 |
-| 3 | One ray, then bisection | Safe-step march, bisection to < 1 mm; 17 tests written | In progress | |
-| 4 | Vectorize | All rays of a scan at once; rays per second | Not started | |
-| 5 | Frames | Sensor -> body -> world; symmetry and tilt tests | Not started | |
-| 6 | Husky on terrain, pose sampling | Wheel contacts, roll/pitch fit, seeded pose sets | Not started | |
-| 7 | Validation | Compare with Open3D raycasting on a triangulated patch | Not started | |
-| 8 | Outputs and figure | Scan sets in data/processed/, figure, pull request | Not started | |
+| 1 | Terrain query (bicubic h, gradient, masks) | Done | Me | e7787dc |
+| 2 | Why z - h is not a distance; slope bound L | Done | Me | fdd22b1 |
+| 3 | Single-ray march and bisection | Done | Me | 9e3ba49 |
+| 4 | Vectorized marcher, per-tile slope bound | Done | AI | e3b529d |
+| 5 | Frames: sensor -> body -> world | Done | AI | 2c4582e |
+| 6 | Husky on terrain, pose sampling, noise | Done | AI | 36a31c7 |
+| 7 | Open3D validation | Dropped (future work) | | |
+| 8 | Scan sets, figure | Done | AI | 417576b, 418d479 |
 
-## Results so far
+## Results
 
-- Terrain query: Keys (1981) cubic convolution. Matches a plane and a paraboloid
-  to 1e-9; about 1.5 M queries/s on the real DTM; NaN within 0.5 m of nodata.
-- Step size: the vertical gap overestimates distance by sqrt(1 + s^2), so steps
-  are gap / sqrt(1 + L^2).
-
-| Area | Cells | Slope p99 | p99.9 | Max (L) |
-|---|---|---|---|---|
-| Open ground | 8.0 M | 0.42 | 0.67 | 2.37 (67 deg) |
-| Open ground, 2 m inside edges | 6.2 M | 0.31 | 0.50 | 1.41 (55 deg) |
-| All measured ground | 11.9 M | 0.54 | 0.85 | 3.58 (74 deg) |
-
-The marcher uses L = 1.1 x 3.58: rays cross all terrain in range, and a lower
-percentile would allow tunnelling at tee edges and banks.
-
-## Decisions
-
-| Parameter | Value | Source |
+| | Mapping set | Localization set |
 |---|---|---|
-| Sensor | Ouster OS1-32 Rev 7: +/-21.2 deg, 32 beams (uniform spacing assumed), 1024 x 10 Hz, 90 m, range sigma 3 cm | [OS1 Rev 7 datasheet](https://data.ouster.io/downloads/datasheets/datasheet-rev7-v3p1-os1.pdf) |
-| Robot | Husky A200, 990 x 670 x 390 mm | [Clearpath spec comparison](https://clearpathrobotics.com/husky-spec-comparison/) |
-| Wheelbase, track, wheel radius | 0.512 m, 0.555 m, 0.1651 m | [Husky URDF (noetic-devel)](https://github.com/husky/husky/blob/noetic-devel/husky_description/urdf/husky.urdf.xacro) |
-| Sensor mount | 0.70 m above the wheel-contact plane, centred | Choice |
-| Pose noise (mapping) | 0.02 m per axis; 0.1 deg roll, pitch, yaw | Project spec |
-| Pose sampling | Drivable area AND (DSM - DTM < 0.3 m), eroded 2 m; 8 headings | Project spec; notes.txt section 5 |
-| Interpolation | Keys cubic convolution, a = -1/2 | [Keys 1981](https://doi.org/10.1109/TASSP.1981.1163711) |
+| Scans (positions x headings) | 240 (30 x 8) | 240 (30 x 8) |
+| Points per scan, mean (min-max) | 16,156 (14,486-17,823) | 16,216 (14,538-20,884) |
+| Throughput | 32.5k rays/s (~1.0 s/scan) | 33.1k rays/s |
+| Rays kept (open-ground hits) | 49.3% | 49.5% |
+| Rays missing (no ground in 90 m) | 46.2% | 47.6% |
+| Rays invalid (reached nodata) | 2.8% | 1.5% |
+| Rays dropped (hit outside open ground) | 1.7% (3.4% of ground hits) | 1.5% (2.9% of ground hits) |
 
-## Next steps and risks
+- Marcher speed: per-tile slope bound 33.6k rays/s vs 12.3k rays/s with one
+  global bound (2.7x), same hits.
+- Ground hits fall off steeply with range: 83% of kept points are within 10 m,
+  10% at 10-20 m, about 2% beyond 40 m. The 11 lowest beams stay within ~11 m
+  (95th percentile range) and make full rings; beams near horizontal reach
+  50-70 m only on slopes facing the robot.
+- Each scan has a random spin phase: headings 45 deg apart are a whole number of
+  the OS1's 1024 azimuth steps, which otherwise made the 8 scans at a position
+  fire the same world rays.
 
-1. Finish the single-ray marcher (checkpoint 3).
-2. Vectorize and time it (4).
-3. Frames, Husky terrain fit, pose sampling (5, 6).
-4. Open3D comparison, scan sets, figure, PR left unmerged (7, 8).
+## Parameters
 
-- Pace: six checkpoints remain; fallback is writing them together with review.
-- Marcher speed with L = 3.9 on grazing rays; fallback is a per-tile slope bound.
-- Trees are not modelled: rays over wooded areas hit the bare-earth DTM. Flag
-  hits outside open ground and state the limitation.
-- Open3D not yet checked on Python 3.12 / Apple silicon (checkpoint 7 only).
+| Group | Parameter | Value | Source |
+|---|---|---|---|
+| Sensor | Model | Ouster OS1-32, Rev 7 | [datasheet](https://data.ouster.io/downloads/datasheets/datasheet-rev7-v3p1-os1.pdf) |
+| Sensor | Vertical FOV, beams | +21.2 to -21.2 deg, 32, uniform spacing assumed | datasheet |
+| Sensor | Azimuth | 1024 per revolution (10 Hz), random phase per scan | datasheet |
+| Sensor | Max range | 90 m | datasheet (10% target) |
+| Sensor | Range noise | Gaussian, sigma 3 cm | datasheet precision 0.5-3 cm (1 sigma) |
+| Robot | Husky A200 | 990 x 670 x 390 mm | [Clearpath](https://clearpathrobotics.com/husky-spec-comparison/) |
+| Robot | Wheelbase, track | 0.512 m, 0.555 m | [URDF](https://github.com/husky/husky/blob/noetic-devel/husky_description/urdf/husky.urdf.xacro) |
+| Mount | Sensor origin | 0.70 m above the wheel-contact plane, centred | choice |
+| Noise | Mapping pose | 0.02 m per axis; 0.1 deg roll, pitch, yaw | spec |
+| Sampling | Area | drivable area AND DSM - DTM < 0.3 m, eroded 2 m (37.5 ha) | spec |
+| Sampling | Poses | 30 positions x 8 headings per set, seeds 1 and 2, sets >= 2 m apart | spec |
+| Marcher | Step | f / sqrt(1 + L^2), L per 8 m tile (dilated 1 tile, x1.1), step <= 8 m, >= 1 cm | ours |
+| Marcher | Bisection tolerance | 1 mm | spec |
+
+## Limitations and future work
+
+- Checkpoint 7, an independent check against Open3D raycasting, was not done.
+- Trees are not modelled: hits outside open ground are dropped, but a ray that
+  passes through a tree region and lands on open ground is kept.
+- The 1 cm minimum step can skip a ground contact shorter than 1 cm along a
+  grazing ray (seen on 1 ray in 16.6k).
+- OS1-32 beam layout (uniform vs gradient) is assumed uniform.
