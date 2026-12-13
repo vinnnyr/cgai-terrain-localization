@@ -53,6 +53,9 @@ METHODOLOGY
    3x vertical exaggeration). East/north range sliders re-read the GeoTIFF
    window, at full 0.25 m once the window is 400 m or smaller. Nodata is
    converted to NaN to avoid colormap overflow.
+   It also has an orthomosaic panel: crops of a cached 1 m overview for large
+   windows, and reads of the file at up to 5 cm for windows of 80 m or less.
+   The open-ground polygons (step 5) are outlined in red on all panels.
 
 4. OpenStreetMap golf features
    Overpass API query of golf=* and leisure=golf_course over the DTM's WGS84
@@ -87,6 +90,10 @@ METHODOLOGY
    course is one open former farm field. Only the eastern holes are split by
    tree lines.
    Use it as the course play-area boundary, not as fairway polygons.
+   Code: the logic is in src/terrain_localization/open_ground.py. It is shared
+   by the script and by the notebook (notebooks/dtm_explore.py, section
+   "Open-ground boundary"), which shows each step as a panel, has sliders for
+   every parameter, and can save the GeoJSON.
 
 6. Orthomosaic inspection (rasterio)
    - 0.05 m pixels, 24517 x 17224, 3 bands uint16, EPSG:32606, nodata 65535
