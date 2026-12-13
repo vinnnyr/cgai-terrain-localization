@@ -59,3 +59,37 @@ def march_ray(
     INVALID if `height` returns NaN before a hit (ray left known terrain).
     """
     raise NotImplementedError
+
+
+# --- STUB, to be replaced by the vectorized marcher (checkpoint 4) -----------------
+
+
+def stub_cast(height: HeightFn, step: float = 0.25):
+    """Brute-force caster for developing the pipeline before the real marcher exists.
+
+    Samples every `step` metres and linearly interpolates the first sign change. Not
+    the method of the paper: it can tunnel through features narrower than `step`.
+    """
+
+    def cast(origin, dirs, max_range):
+        n = len(dirs)
+        f_prev = np.full(n, origin[2] - height(origin[0], origin[1]))
+        t_hit = np.full(n, np.nan)
+        status = np.full(n, MISS, np.uint8)
+        active = np.ones(n, bool)
+        for t in np.arange(step, max_range + step / 2, step):
+            p = origin + t * dirs[active]
+            f = p[:, 2] - height(p[:, 0], p[:, 1])
+            ia = np.flatnonzero(active)
+            bad, crossed = np.isnan(f), f <= 0
+            status[ia[bad]] = INVALID
+            w = f_prev[ia[crossed]] / (f_prev[ia[crossed]] - f[crossed])
+            t_hit[ia[crossed]] = t - step + w * step
+            status[ia[crossed]] = HIT
+            f_prev[ia] = f
+            active[ia[bad | crossed]] = False
+            if not active.any():
+                break
+        return t_hit, status
+
+    return cast
