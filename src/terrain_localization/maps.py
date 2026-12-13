@@ -17,7 +17,9 @@ from pathlib import Path
 from typing import Protocol
 
 import numpy as np
+import torch
 from scipy.interpolate import griddata
+from torch import nn
 
 from terrain_localization.frames import rotation
 from terrain_localization.husky import Husky
@@ -134,11 +136,86 @@ def _fill(z: np.ndarray) -> np.ndarray:
     return out
 
 
-# --- Neural height field: interface only (model and loss written by me) ------------------
+# --- Neural height field (model and loss written by me) -----------------------------------
+
+
+# Sine-activation MLP adapted from assignment 2b (SIREN, Sitzmann et al. 2020).
+
+
+class SineLayer(nn.Module):
+    """Linear layer with a sine activation (SIREN).
+
+    First layer: sin(w0 * fc(x)).
+    Hidden layers: x + skip_weight * sin(w0 * fc(x)), a residual connection.
+    Last layer: plain linear, so the output range is unbounded.
+
+    The first layer is initialised differently from the rest (SIREN paper, Sec. 3.2).
+    w0 is the sine frequency (default 30, the paper's); SirenMLP and NeuralHeightField
+    use 15, which suits our small networks.
+    """
+
+    def __init__(
+        self,
+        in_features,
+        out_features,
+        bias=True,
+        is_first=False,
+        is_last=False,
+        w0=30,
+        skip_weight=1,
+    ):
+        super().__init__()
+        self.w0 = w0
+        self.is_first = is_first
+        self.is_last = is_last
+        self.skip_weight = skip_weight
+        self.in_features = in_features
+        self.out_features = out_features
+        self.fc = nn.Linear(in_features, out_features, bias=bias)
+        self.init_weights()
+
+    def init_weights(self):
+        """SIREN initialisation: U(-1/n, 1/n) first layer, U(+-sqrt(6/n)/w0) otherwise."""
+        with torch.no_grad():
+            if self.is_first:
+                bound = 1.0 / self.in_features
+            else:
+                bound = np.sqrt(6 / self.in_features) / self.w0
+            self.fc.weight.uniform_(-bound, bound)
+
+    def forward(self, x):
+        if self.is_first:
+            return torch.sin(self.w0 * self.fc(x))
+        if self.is_last:
+            return self.fc(x)
+        return x + self.skip_weight * torch.sin(self.w0 * self.fc(x))
+
+
+class SirenMLP(nn.Module):
+    """First sine layer, `hidden_layers` residual sine layers, then a linear output."""
+
+    def __init__(self, in_features, hidden_features, hidden_layers, out_features, w0=15):
+        super().__init__()
+        self.w0 = w0
+        self.hidden_features = hidden_features
+        self.hidden_layers = hidden_layers
+        self.in_features = in_features
+        self.out_features = out_features
+
+        layers = [SineLayer(in_features, hidden_features, is_first=True, w0=w0)]
+        for i in range(hidden_layers):
+            skip = 1.0 / np.sqrt(i + 1)
+            layers.append(SineLayer(hidden_features, hidden_features, w0=w0, skip_weight=skip))
+        layers.append(SineLayer(hidden_features, out_features, is_last=True, w0=w0))
+        self.network = nn.Sequential(*layers)
+
+    def forward(self, x):
+        return self.network(x)
 
 
 class NeuralHeightField:
-    """Interface for the neural height field. The model and its loss are mine to write.
+    """Neural height field: a SIREN fitted to the mapping points by mean squared error
+    on standardised heights, trained on random mini-batches.
 
     Expected use, same as GridMap:
         nf = NeuralHeightField(region)
@@ -148,14 +225,73 @@ class NeuralHeightField:
     float32 cannot hold UTM coordinates to centimetres.
     """
 
-    def __init__(self, region: Region):
+    def __init__(
+        self,
+        region: Region,
+        w0: float = 15.0,
+        hidden_features: int = 64,
+        hidden_layers: int = 2,
+        optimizer=torch.optim.Adam,
+        learning_rate=1e-3,
+        weight_decay=0.0,
+        steps: int = 3000,
+        batch_size: int = 8192,
+    ):
         self.region = region
+        # Sine frequency, passed to SirenMLP in fit. A reported E1 parameter: higher
+        # w0 fits finer detail (and sensor noise); the same value means a different
+        # spatial frequency on regions of different size.
+        self.w0 = w0
+        self.hidden_features = hidden_features
+        self.hidden_layers = hidden_layers
+        self.optimizer_cls = optimizer
+        self.learning_rate = learning_rate
+        self.weight_decay = weight_decay
+        self.steps = steps
+        self.batch_size = batch_size
+
+    def _normalize(self, x, y):
+        # region-local, then scaled to [-1, 1]
+        u = (x - self.region.x0) / self.region.size * 2 - 1
+        v = (y - self.region.y0) / self.region.size * 2 - 1
+        return torch.tensor(np.stack([u, v], -1), dtype=torch.float32)
 
     def fit(self, points: np.ndarray) -> NeuralHeightField:
-        raise NotImplementedError("neural height field: model and loss to be written")
+        points = np.asarray(points, dtype=np.float64)
+        uv = self._normalize(points[:, 0], points[:, 1])
+        # Standardise the target: the last layer starts near zero, heights are ~200 m.
+        z = points[:, 2]
+        self._z_mean, self._z_std = float(z.mean()), float(z.std()) or 1.0
+        z_n = torch.tensor((z - self._z_mean) / self._z_std, dtype=torch.float32)[:, None]
+
+        self.network = SirenMLP(2, self.hidden_features, self.hidden_layers, 1, w0=self.w0)
+        opt = self.optimizer_cls(
+            self.network.parameters(), lr=self.learning_rate, weight_decay=self.weight_decay
+        )
+        sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=self.steps)
+        n = uv.shape[0]
+        for _ in range(self.steps):
+            idx = torch.randint(0, n, (min(self.batch_size, n),))
+            loss = torch.mean((self.network(uv[idx]) - z_n[idx]) ** 2)
+            opt.zero_grad()
+            loss.backward()
+            opt.step()
+            sched.step()
+        return self
 
     def height(self, x: np.ndarray, y: np.ndarray) -> np.ndarray:
-        raise NotImplementedError
+        x = np.asarray(x, dtype=np.float64)
+        y = np.asarray(y, dtype=np.float64)
+        with torch.no_grad():
+            h_n = self.network(self._normalize(x.ravel(), y.ravel()))[:, 0]
+        h = h_n.numpy().astype(np.float64) * self._z_std + self._z_mean
+        return h.reshape(x.shape)
 
     def gradient(self, x: np.ndarray, y: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-        raise NotImplementedError
+        x = np.asarray(x, dtype=np.float64)
+        y = np.asarray(y, dtype=np.float64)
+        uv = self._normalize(x.ravel(), y.ravel()).requires_grad_(True)
+        (g,) = torch.autograd.grad(self.network(uv).sum(), uv)
+        # dh/dx = dh_n/du * du/dx * std, with du/dx = 2 / size (the offset drops out).
+        g = g.numpy().astype(np.float64) * self._z_std * 2.0 / self.region.size
+        return g[:, 0].reshape(x.shape), g[:, 1].reshape(x.shape)
