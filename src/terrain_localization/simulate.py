@@ -167,6 +167,32 @@ def simulate_scans(
     }
 
 
+def make_set_at(
+    terrain: Terrain,
+    xy: np.ndarray,
+    yaw: np.ndarray,
+    p: SimParams,
+    robot: Husky,
+    cast: CastFn,
+    rng: np.random.Generator,
+    noisy: bool,
+    extra: dict | None = None,
+) -> dict[str, np.ndarray]:
+    """Scan set for given positions xy (n, 2) and yaws (n, n_headings)."""
+    n, n_head = yaw.shape
+    pos_idx = np.repeat(np.arange(n), n_head)
+    poses = rest_on_terrain(terrain.height, xy[pos_idx, 0], xy[pos_idx, 1], yaw.ravel(), robot)
+    out = {"positions": xy, "position_index": pos_idx, "poses_true": poses}
+    if noisy:
+        out["poses_noisy"] = add_pose_noise(poses, p, rng)
+    out |= simulate_scans(terrain, poses, p.spec, robot, cast, rng)
+    meta = {"sim": asdict(p), "husky": asdict(robot)} | (extra or {})
+    out["params_json"] = np.array(json.dumps(meta))
+    el, az = p.spec.angles()
+    out["beam_elevation"], out["azimuth"] = el, az  # add azimuth_phase[scan] to azimuth
+    return out
+
+
 def make_set(
     terrain: Terrain,
     mask: np.ndarray,
@@ -178,21 +204,32 @@ def make_set(
     noisy: bool,
     avoid: np.ndarray | None = None,
 ) -> dict[str, np.ndarray]:
+    """Course-wide set: uniform positions over `mask`, p.n_headings per position."""
     rng = np.random.default_rng(seed)
     xy = sample_positions(terrain, mask, n_positions, rng, avoid, p.min_separation)
     yaw = headings(n_positions, p.n_headings, rng)
-    pos_idx = np.repeat(np.arange(n_positions), p.n_headings)
-    poses = rest_on_terrain(terrain.height, xy[pos_idx, 0], xy[pos_idx, 1], yaw.ravel(), robot)
-    out = {"positions": xy, "position_index": pos_idx, "poses_true": poses}
-    if noisy:
-        out["poses_noisy"] = add_pose_noise(poses, p, rng)
-    out |= simulate_scans(terrain, poses, p.spec, robot, cast, rng)
-    out["params_json"] = np.array(
-        json.dumps({"sim": asdict(p), "husky": asdict(robot), "seed": seed})
-    )
-    el, az = p.spec.angles()
-    out["beam_elevation"], out["azimuth"] = el, az  # add azimuth_phase[scan] to azimuth
-    return out
+    return make_set_at(terrain, xy, yaw, p, robot, cast, rng, noisy, {"seed": seed})
+
+
+def region_grid_positions(region, mask: np.ndarray, terrain: Terrain, spacing: float):
+    """Positions on a `spacing` grid inside the region (cell-centred), kept if on `mask`."""
+    g = np.arange(spacing / 2, region.size, spacing)
+    gx, gy = np.meshgrid(region.x0 + g, region.y0 + g)
+    xy = np.column_stack([gx.ravel(), gy.ravel()])
+    r = np.floor((terrain.top - xy[:, 1]) / terrain.cell).astype(int)
+    c = np.floor((xy[:, 0] - terrain.left) / terrain.cell).astype(int)
+    return xy[mask[r, c]]
+
+
+def region_random_positions(region, mask, terrain, n, rng, avoid, min_sep):
+    """n uniform positions inside the region on `mask`, >= min_sep from `avoid`."""
+    sub = np.zeros_like(mask)
+    r0 = int((terrain.top - (region.y0 + region.size)) / terrain.cell)
+    c0 = int((region.x0 - terrain.left) / terrain.cell)
+    k = int(round(region.size / terrain.cell))
+    sub[r0 : r0 + k, c0 : c0 + k] = mask[r0 : r0 + k, c0 : c0 + k]
+    xy = sample_positions(terrain, sub, n, rng, avoid, min_sep)
+    return xy[region.contains(xy[:, 0], xy[:, 1])][:n]
 
 
 STATUS_NAMES = {HIT: "hit", MISS: "miss", INVALID: "invalid", DROPPED: "dropped"}
