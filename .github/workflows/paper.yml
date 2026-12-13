@@ -1,0 +1,35 @@
+name: paper
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build paper (latexmk + biber)
+        uses: xu-cheng/latex-action@v4
+        with:
+          root_file: main.tex
+          working_directory: paper
+          latexmk_use_lualatex: false
+
+      - name: Upload PDF
+        uses: actions/upload-artifact@v7
+        with:
+          name: paper-pdf
+          path: paper/build/main.pdf
+          if-no-files-found: error
+
+      - name: Page count
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils > /dev/null
+          pages=$(pdfinfo paper/build/main.pdf | awk '/^Pages:/ {print $2}')
+          echo "### Paper: ${pages} page(s)" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$pages" -gt 4 ]; then
+            echo "::warning file=paper/main.tex::PDF is ${pages} pages (limit is 4)"
+            echo ":warning: Over the 4-page limit." >> "$GITHUB_STEP_SUMMARY"
+          fi

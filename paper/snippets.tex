@@ -1,0 +1,80 @@
+% =====================================================================
+% snippets.tex -- copy-paste reference examples. NOT input by main.tex.
+% Uncomment and adapt inside a section file. Names below are placeholders.
+% =====================================================================
+
+% ---------------------------------------------------------------------
+% 1. Single figure from figures/ (\graphicspath points there),
+%    referenced with \cref (prints "Figure 1" automatically).
+% ---------------------------------------------------------------------
+% \begin{figure}[t]
+%   \centering
+%   \includegraphics[width=0.8\linewidth]{example.pdf}
+%   \caption{Caption text.}
+%   \label{fig:example}
+% \end{figure}
+%
+% As shown in \cref{fig:example}, ...
+% (Use \Cref{...} at the start of a sentence for a capitalized name.)
+
+% ---------------------------------------------------------------------
+% 2. Side-by-side subfigures. Requires \usepackage{subcaption} in
+%    preamble.tex (load it before hyperref).
+% ---------------------------------------------------------------------
+% \begin{figure}[t]
+%   \centering
+%   \begin{subfigure}[b]{0.48\linewidth}
+%     \centering
+%     \includegraphics[width=\linewidth]{left.pdf}
+%     \caption{Left.}
+%     \label{fig:pair-left}
+%   \end{subfigure}
+%   \hfill
+%   \begin{subfigure}[b]{0.48\linewidth}
+%     \centering
+%     \includegraphics[width=\linewidth]{right.pdf}
+%     \caption{Right.}
+%     \label{fig:pair-right}
+%   \end{subfigure}
+%   \caption{Overall caption.}
+%   \label{fig:pair}
+% \end{figure}
+%
+% See \cref{fig:pair-left,fig:pair-right}.
+
+% ---------------------------------------------------------------------
+% 3. booktabs table (no vertical rules; \toprule/\midrule/\bottomrule).
+%    siunitx column type S aligns numbers on the decimal point.
+% ---------------------------------------------------------------------
+% \begin{table}[t]
+%   \centering
+%   \caption{Caption goes above tables.}
+%   \label{tab:example}
+%   \begin{tabular}{l S[table-format=1.2] S[table-format=2.1]}
+%     \toprule
+%     Name & {Column A} & {Column B (\si{\meter})} \\
+%     \midrule
+%     Row 1 & 0.12 & 10.5 \\
+%     Row 2 & 3.45 & 2.0 \\
+%     \bottomrule
+%   \end{tabular}
+% \end{table}
+%
+% \Cref{tab:example} lists ...
+
+% ---------------------------------------------------------------------
+% 4. Numbered equation with a label.
+% ---------------------------------------------------------------------
+% \begin{equation}
+%   y = a x + b
+%   \label{eq:example}
+% \end{equation}
+%
+% From \cref{eq:example}, ...  (prints "eq. (1)")
+% Units inline with siunitx: \SI{9.81}{\meter\per\second\squared}
+
+% ---------------------------------------------------------------------
+% 5. Citation. Add an entry with key "somekey2024" to refs.bib, then:
+% ---------------------------------------------------------------------
+% Prior work~\cite{somekey2024} shows ...
+% Multiple: \cite{keyA,keyB}
