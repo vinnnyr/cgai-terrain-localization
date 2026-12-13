@@ -11,3 +11,4 @@ assistant's contribution.
 | cba11dd | notes.txt section 11a | Me (bullets) | Reviewed my bullets; added bracketed corrections (dh/dy sign, NaN radius) |
 | fdd22b1 | `Terrain.slope_stats`, notes section 11b | Me (derivation of the sqrt(1+s^2) factor) | Guided the derivation with hints; wrote `slope_stats` at my request; ran it; wrote the notes text from my derivation and our decisions |
 | 0cc0be7 | Status report `docs/lidar_simulator_status.md` | n/a | Wrote the report |
+| (cp5) | Checkpoint 5: `sensor.py` (OS1-32 / VLP-16 presets), `frames.py` (sensor -> body -> world), 3 tests | AI (assigned to AI in the revised plan; I review) | Implemented the presets from the datasheets, the rotation and ray transforms, and tests: axis conventions, scan symmetric about heading, scan tilts with the robot |
