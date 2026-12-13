@@ -34,15 +34,18 @@ class LidarSpec:
     def n_beams(self) -> int:
         return len(self.elevations_deg)
 
-    def angles(self) -> tuple[np.ndarray, np.ndarray]:
-        """(elevation (n_beams,), azimuth (n_azimuth,)) in radians."""
+    def angles(self, phase: float = 0.0) -> tuple[np.ndarray, np.ndarray]:
+        """(elevation (n_beams,), azimuth (n_azimuth,)) in radians.
+
+        phase: azimuth of column 0 (the spin phase at the start of the scan).
+        """
         el = np.radians(np.asarray(self.elevations_deg))
-        az = 2 * np.pi * np.arange(self.n_azimuth) / self.n_azimuth
+        az = phase + 2 * np.pi * np.arange(self.n_azimuth) / self.n_azimuth
         return el, az
 
-    def directions(self) -> np.ndarray:
+    def directions(self, phase: float = 0.0) -> np.ndarray:
         """Unit beam directions in the sensor frame, shape (n_beams, n_azimuth, 3)."""
-        el, az = self.angles()
+        el, az = self.angles(phase)
         el, az = el[:, None], az[None, :]
         return np.stack(
             np.broadcast_arrays(np.cos(el) * np.cos(az), np.cos(el) * np.sin(az), np.sin(el)),

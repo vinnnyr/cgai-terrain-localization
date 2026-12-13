@@ -122,11 +122,15 @@ def simulate_scans(
 ) -> dict[str, np.ndarray]:
     """Scan every pose. Returns ragged point arrays (concatenated, with offsets)
     and the full per-ray status grid."""
-    dirs = spec.directions().reshape(-1, 3)
     n_az = spec.n_azimuth
+    # Random spin phase per scan (uniform within one azimuth step): headings 45 deg
+    # apart are a whole number of steps, so without it the 8 scans at a position
+    # would fire the same world rays.
+    phases = rng.uniform(0, 2 * np.pi / n_az, len(poses))
     status = np.empty((len(poses), spec.n_beams, n_az), np.uint8)
     pts, rng_m, rng_true, beam, az, offsets = [], [], [], [], [], [0]
     for i, pose in enumerate(poses):
+        dirs = spec.directions(phases[i]).reshape(-1, 3)
         origin, d = sensor_rays(pose, robot.mount, dirs)
         t, st = cast(origin, d, spec.max_range)
         hit = st == HIT
@@ -159,6 +163,7 @@ def simulate_scans(
         "scan_offsets": np.asarray(offsets, np.int64),
         "status": status,
         "hit_mask": status == HIT,
+        "azimuth_phase": phases,
     }
 
 
@@ -186,7 +191,7 @@ def make_set(
         json.dumps({"sim": asdict(p), "husky": asdict(robot), "seed": seed})
     )
     el, az = p.spec.angles()
-    out["beam_elevation"], out["azimuth"] = el, az
+    out["beam_elevation"], out["azimuth"] = el, az  # add azimuth_phase[scan] to azimuth
     return out
 
 
