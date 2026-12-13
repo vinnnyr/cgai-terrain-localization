@@ -45,6 +45,23 @@ work. Who wrote what is logged per commit in `AI_USE.md`.
   the OS1's 1024 azimuth steps, which otherwise made the 8 scans at a position
   fire the same world rays.
 
+## Study regions (supersede the course-wide sets for E1/E2)
+
+Course-wide positions left most localization scans on unmapped ground, so the
+sets were regenerated in four 60 x 60 m regions (`figures/study_regions.pdf`,
+`data/processed/regions/`). Mapping: 5 m grid, 2 headings, noisy poses.
+Localization: 30 random positions >= 1.5 m from mapping positions, 1 heading.
+
+| Region | Relief / slope | Mapping positions (scans) | Mapping points (inside region) | Localization scans (points) | Cells with >= 1 mapping point, 0.25 m / 1 m |
+|---|---|---|---|---|---|
+| flat | 12 cm / 1.4 deg | 144 (288) | 4.70 M (4.12 M) | 30 (490 k) | 99.8% / 100% |
+| bumpy | 41 cm / 2.4 deg | 142 (284) | 4.83 M (4.31 M) | 30 (516 k) | 99.5% / 100% |
+| green | 26 cm / 1.7 deg | 137 (274) | 4.49 M (3.90 M) | 30 (493 k) | 98.4% / 99.6% |
+| sloped | 14 cm / 3.5 deg | 142 (284) | 4.50 M (3.97 M) | 30 (477 k) | 99.5% / 100% |
+
+"Sloped" is the steepest smooth window on the course (the steepest of any kind
+is 4.3 deg), and sits near the clubhouse; "green" is 93% inside the mask.
+
 ## Parameters
 
 | Group | Parameter | Value | Source |
