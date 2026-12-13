@@ -1,0 +1,121 @@
+PROJECT NOTES: cgai-terrain-localization
+========================================
+
+Ground-truth site: Midnight Sun Golf Course, Fairbanks, AK
+Drone lidar (DJI M300 + Zenmuse L1), acquired 10 Sept 2023.
+
+
+METHODOLOGY
+-----------
+
+1. Data acquisition
+   Source: NSF Arctic Data Center, doi:10.18739/A2W37KX40.
+     Jones, B. (2023). Midnight Sun Golf Course Classified LiDAR Point Cloud,
+     Digital Surface Model, Digital Terrain Model, Digital Photos, and
+     Orthophoto Mosaic; Fairbanks, AK; 10 September 2023. NSF Arctic Data
+     Center. doi:10.18739/A2W37KX40
+   License: CC0 1.0 (public domain).
+   Related DOI 10.18739/A2PC2TB1T (the raw input photos, per the metadata) is
+   not publicly accessible through the API: Solr finds nothing and the object
+   endpoint returns 401.
+
+   Method: scripts/download_ground_truth.py, using the DataONE member-node API.
+     - Listing: Solr query
+       https://arcticdata.io/metacat/d1/mn/v2/query/solr/
+       q=resourceMap:"resource_map_<doi>"
+       fl=id,fileName,size,formatId,checksum,checksumAlgorithm
+     - Download: GET https://arcticdata.io/metacat/d1/mn/v2/object/<url-encoded id>,
+       streamed to disk and verified against the Solr MD5 checksum.
+       Files that already exist with a matching checksum are skipped.
+     - Files go to data/raw/midnight_sun/ (data/ is gitignored).
+
+   Package contents:
+     metadata EML .xml                          21 KB
+     DTM hillshade 25cm .tif                   9.3 MB   (rendered image, not elevations)
+     DTM ellipsoid height 25cm .tif           35.4 MB   DOWNLOADED
+     DSM ellipsoid height 25cm .tif           38.2 MB   DOWNLOADED
+     Orthomosaic 5cm .tif                      1.1 GB   DOWNLOADED
+     RGB classified point cloud .las          27.1 GB   NOT DOWNLOADED (size)
+
+2. DTM inspection (rasterio)
+   - Cell size 0.25 m, 4904 x 3446 cells
+   - CRS EPSG:32606 (WGS 84 / UTM zone 6N)
+   - Heights are ellipsoidal, not orthometric (above sea level). Vertical units
+     are not declared in the GeoTIFF and assumed to be metres.
+   - Nodata -3.4028e38 (float32 min); 29.6% of cells are nodata, because the
+     footprint is L-shaped and the SE quadrant is empty.
+   - Elevation 186.44 - 227.74
+   - Bounds (UTM 6N): E 469532.1 - 470758.1, N 7196588.5 - 7197450.0
+   - The DSM has the identical grid, transform, CRS and nodata value.
+
+3. DTM visualization
+   notebooks/dtm_explore.py (marimo): elevation and hillshade (az 315, alt 35,
+   3x vertical exaggeration). East/north range sliders re-read the GeoTIFF
+   window, at full 0.25 m once the window is 400 m or smaller. Nodata is
+   converted to NaN to avoid colormap overflow.
+
+4. OpenStreetMap golf features
+   Overpass API query of golf=* and leisure=golf_course over the DTM's WGS84
+   bounds (64.8921,-147.6437,64.9000,-147.6176).
+   Found: course boundary (way 60995963, 62 ha), 1 fairway (relation
+   22175208, about 5,300 m2), 3 greens, 2 tees, 1 bunker, 1 hole line.
+   -> OSM fairway coverage is too sparse to use for cropping.
+   -> Alignment is unverified. Against the DSM, the fairway's south edge appeared
+      to overlap shrubs, but in the orthomosaic it falls on the mown fairway
+      NE of the course centre, so it may be roughly right. Treat OSM as a
+      reference, not ground truth.
+   Note: the public Overpass server sometimes returns 502 "at capacity", so
+   retry with backoff.
+
+5. Open-ground boundary from vegetation height (DSM - DTM)
+   scripts/draft_fairways.py ->
+   data/derived/midnight_sun/fairways_draft.geojson (WGS84)
+   Steps:
+     a. Vegetation height = DSM - DTM at 0.25 m; nodata is treated as not open.
+     b. Block-max to a 1 m working grid, so any tall pixel marks the cell as
+        not open.
+     c. Open ground = height < 0.3 m, clipped to the OSM course boundary.
+     d. Morphological close (r = 1 m), then open (8 m diameter disk) to cut
+        paths and narrow gaps.
+     e. Fill holes < 150 m2 (bunkers, specks), keeping larger tree islands.
+     f. Polygonize, simplify (0.75 m), drop polygons < 1500 m2, reproject to
+        WGS84.
+   Result: 3 polygons, 43.0 ha (31.1 ha west, 11.7 ha east, 0.2 ha).
+   Finding: this gives a good open-ground / course-play-area boundary, but it
+   CANNOT separate fairway from rough. Mown grass is below lidar resolution,
+   so in the DSM, fairway, rough, greens and paths are all at 0 m, and the
+   course is one open former farm field. Only the eastern holes are split by
+   tree lines.
+   Use it as the course play-area boundary, not as fairway polygons.
+
+6. Orthomosaic inspection (rasterio)
+   - 0.05 m pixels, 24517 x 17224, 3 bands uint16, EPSG:32606, nodata 65535
+   - Same footprint as the DTM (bounds agree to about 0.2 m). It has no
+     overviews, so a full-scene read at 1 m takes about 20 s.
+   - Band colour interpretation is not tagged (gray/undefined/undefined). It
+     renders plausibly as RGB with a 2-98% per-band stretch.
+   Rendered: a 1 m overview with the open-ground boundary, plus 20 cm crops
+   (west E 469700-469950 N 7197050-7197250; east E 470380-470630
+   N 7197150-7197350).
+   Findings:
+   - The open-ground boundary from step 5 matches the treelines in the
+     imagery well. It includes cart paths, the clubhouse lot (SE) and
+     wet/bare patches.
+   - Greens are clearly visible: bright, smooth, round, with a collar ring.
+   - Fairways are visible as smoother, lighter, uniformly mown strips with
+     mowing-line edges against rougher, patchier rough. The contrast is
+     SUBTLE: mostly texture and brightness, not hue. Edges are clearest on
+     the eastern holes and fuzzier on the open western field.
+   -> Hand-digitizing fairways on the ortho is feasible. Automatic colour
+      classification is likely unreliable without texture features.
+
+7. Fairway delineation (TODO)
+   Plan: trace fairway polygons over the ortho (QGIS, or geojson.io over the
+   course area), starting from the step-5 boundary.
+
+
+OPEN QUESTIONS / TODO
+---------------------
+- Confirm the vertical units from the EML metadata.
+- Point cloud (27 GB) not yet inspected: point count, class counts, density.
+- Rename fairways_draft.geojson to reflect that it is an open-ground boundary.
