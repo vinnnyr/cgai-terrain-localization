@@ -210,6 +210,31 @@ METHODOLOGY
    (adjustable detrend, patch size, search radius and grid spacing; select a
    location to see its patch and NCC surface).
 
+11. LiDAR simulator (branch lidar-sampling)
+   Ray-march simulated scans against the DTM. Code: src/terrain_localization/
+   terrain.py (+ later modules), tests in tests/.
+   a. Terrain query h(x, y), grad h (checkpoint 1)
+      - Why continuous: rays hit the ground at arbitrary (x, y), not at cell
+        centres. Sampling the raw grid gives terraced, artifact-laden scans,
+        nowhere near real lidar. [Later steps also need a slope everywhere:
+        step bound, normals.]
+      - Grid mapping: the GeoTIFF origin is a cell corner, values sit at cell
+        centres: u = (x - left)/cell - 1/2, v = (top - y)/cell - 1/2.
+        [Rows grow southward, so dh/dy = -(1/cell) dh/dv.]
+      - Interpolant: cubic convolution (Keys 1981, a = -1/2,
+        doi:10.1109/TASSP.1981.1163711), chosen over bilinear or a global
+        spline because it
+          * interpolates (passes through the measured DTM values),
+          * has a continuous gradient (C1),
+          * is local (4x4 stencil), so cheap on 17 M cells.
+      - Nodata: we refuse to make up data. [Height AND gradient are NaN for
+        any query within 2 cells (0.5 m) of a nodata cell; the marcher must
+        treat NaN as "left known terrain", not as a hit or a miss.]
+      - Tests: plane and paraboloid at 500 random off-grid points (height and
+        gradient to 1e-9; Keys reproduces quadratics exactly), cell-centre
+        pass-through, NaN off-grid / at edge / near nodata. Speed on the real
+        DTM: ~1.5 M queries/s, no NaNs in the 2 m-eroded open area.
+
 
 OPEN QUESTIONS / TODO
 ---------------------
