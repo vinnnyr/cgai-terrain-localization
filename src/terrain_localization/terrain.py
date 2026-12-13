@@ -53,11 +53,64 @@ class Terrain:
         return self.left + (col + 0.5) * self.cell, self.top - (row + 0.5) * self.cell
 
     # --- Checkpoint 1: you write these -------------------------------------------
+    @staticmethod
+    def kernel(t: np.ndarray, a: float = -0.5) -> np.ndarray:
+        """Keys cubic convolution kernel W(t); W(0)=1, W(n)=0 for other integers."""
+        t = np.abs(np.asarray(t, dtype=np.float64))
+        inner = (a + 2.0) * t**3 - (a + 3.0) * t**2 + 1.0
+        outer = a * t**3 - 5.0 * a * t**2 + 8.0 * a * t - 4.0 * a
+        return np.where(t <= 1.0, inner, np.where(t < 2.0, outer, 0.0))
+
+    @staticmethod
+    def kernel_deriv(t: np.ndarray, a: float = -0.5) -> np.ndarray:
+        """W'(t): odd, so sign(t) times the derivative w.r.t. |t|."""
+        t = np.asarray(t, dtype=np.float64)
+        s, t = np.sign(t), np.abs(t)
+        inner = 3.0 * (a + 2.0) * t**2 - 2.0 * (a + 3.0) * t
+        outer = 3.0 * a * t**2 - 10.0 * a * t + 8.0 * a
+        return s * np.where(t <= 1.0, inner, np.where(t < 2.0, outer, 0.0))
+
+    def _stencil(self, x: np.ndarray, y: np.ndarray, dv: bool, du: bool) -> np.ndarray:
+        """sum_ij Wv(v-(r0+i)) Wu(u-(c0+j)) z[r0+i, c0+j]; W' on the axes flagged dv / du.
+
+        (u, v) is the continuous (col, row) coordinate, cell centres at integers.
+        NaN if the 4x4 stencil leaves the grid; NaN in z propagates through the sum.
+        """
+        x, y = np.broadcast_arrays(np.asarray(x, dtype=np.float64), np.asarray(y, dtype=np.float64))
+        u = (x - self.left) / self.cell - 0.5
+        v = (self.top - y) / self.cell - 0.5
+        with np.errstate(invalid="ignore"):
+            r0 = np.floor(v)
+            c0 = np.floor(u)
+        rows, cols = self.z.shape
+        ok = (
+            np.isfinite(r0)
+            & np.isfinite(c0)
+            & (r0 >= 1)
+            & (r0 <= rows - 3)
+            & (c0 >= 1)
+            & (c0 <= cols - 3)
+        )
+        r0 = np.where(ok, r0, 1).astype(int)
+        c0 = np.where(ok, c0, 1).astype(int)
+        wv_f = self.kernel_deriv if dv else self.kernel
+        wu_f = self.kernel_deriv if du else self.kernel
+        out = np.zeros(x.shape)
+        for i in range(-1, 3):
+            wv = wv_f(v - (r0 + i))
+            for j in range(-1, 3):
+                out += wv * wu_f(u - (c0 + j)) * self.z[r0 + i, c0 + j]
+        return np.where(ok, out, np.nan)
 
     def height(self, x: np.ndarray, y: np.ndarray) -> np.ndarray:
         """h(x, y) by bicubic cubic convolution. Any shape; x, y broadcast. NaN if invalid."""
-        raise NotImplementedError
+        return self._stencil(x, y, dv=False, du=False)
 
     def gradient(self, x: np.ndarray, y: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-        """(dh/dx, dh/dy) in world units (m/m), same interpolant as `height`."""
-        raise NotImplementedError
+        """(dh/dx, dh/dy) in world units (m/m), same interpolant as `height`.
+
+        x increases with u; y increases as v decreases (rows grow southward), hence the minus.
+        """
+        dh_dx = self._stencil(x, y, dv=False, du=True) / self.cell
+        dh_dy = -self._stencil(x, y, dv=True, du=False) / self.cell
+        return dh_dx, dh_dy
