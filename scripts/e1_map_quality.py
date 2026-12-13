@@ -1,100 +1,178 @@
-"""E1: map quality per study region, grid baseline vs. neural height field.
+"""E1: map quality per study region and mapping density, grid vs. neural height field.
 
 Usage:
     uv run scripts/e1_map_quality.py            (after scripts/simulate_regions.py)
+    uv run scripts/e1_map_quality.py --refit    (ignore cached fitted maps)
 
-For each region: mapping points from the noisy poses -> each map -> height and
-slope error against the DTM, binned by distance to the nearest mapping position.
+For each region and mapping spacing (5 m = every mapping position, 10 m = every
+2nd in x and y, 20 m = every 4th; the same subsets for every map type): build each
+map from those points (noisy poses), evaluate height and slope against the DTM
+on the region's fixed 0.25 m grid of open ground, binned by points per cell.
 Maps whose fit raises NotImplementedError (the neural field, until written) are
-skipped with a note.
+skipped with a note. Maps with cache=True are pickled to data/processed/e1/cache/
+after fitting and reloaded on the next run.
 
 Outputs:
     data/processed/e1/results.json
-    figures/e1_map_error.pdf (and .png): error vs. distance, one line per map,
-    one column per region (top: height RMSE, bottom: slope-angle error)
+    figures/e1_spacing.pdf  (primary) error vs. mapping spacing, line per map, panel per region
+    figures/e1_density.pdf  (secondary) error vs. points per cell, pooled over spacings;
+                            bins with < 100 evaluation points are not drawn
 """
 
 from __future__ import annotations
 
+import argparse
 import json
+import pickle
 import time
 from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
 
-from terrain_localization.evaluate import eval_grid, evaluate
+from terrain_localization.evaluate import (
+    DENSITY_LABELS,
+    eval_grid,
+    evaluate,
+    points_per_cell,
+    pool,
+)
 from terrain_localization.maps import REGION_NAMES, GridMap, NeuralHeightField, load_region
 from terrain_localization.terrain import Terrain
 
 OUT = Path("data/processed/e1")
+CACHE = OUT / "cache"
 FIG = Path("figures")
+SPACINGS = (5.0, 10.0, 20.0)
 COLORS = {"grid": "#257de0", "neural": "#f47230"}  # categorical slots 1, 2
 TEXT2 = "#666666"
+MIN_BIN = 100  # evaluation points a density bin needs to be plotted
 
+# name -> (builder(region_data, points), cache the fitted map?)
 MAPS = {
-    "grid": lambda d: GridMap(d.points, d.region),
-    "neural": lambda d: NeuralHeightField(d.region).fit(d.points),
+    "grid": (lambda d, pts: GridMap(pts, d.region), False),
+    "neural": (lambda d, pts: NeuralHeightField(d.region).fit(pts), True),
 }
+METRICS = [
+    ("height_rmse", 100.0, "height RMSE (cm)"),
+    ("slope_angle_mae", 1.0, "slope error (deg)"),
+]
 
 
-def plot(results: dict, path: Path) -> None:
-    regions = list(results)
-    fig, axes = plt.subplots(
-        2, len(regions), figsize=(7.0, 3.6), sharex=True, sharey="row", layout="constrained"
-    )
-    for j, reg in enumerate(regions):
-        for name, res in results[reg]["maps"].items():
-            e = np.asarray(res["edges"])
-            mid = 0.5 * (e[:-1] + e[1:])
-            for i, (key, scale) in enumerate([("height_rmse", 100.0), ("slope_angle_mae", 1.0)]):
-                v = np.array([b.get(key, np.nan) * scale for b in res["by_distance"]])
-                axes[i, j].plot(mid, v, "-o", color=COLORS[name], lw=2, ms=4, label=name)
-        axes[0, j].set_title(reg, fontsize=9)
-        axes[1, j].set_xlabel("distance to nearest\nmapping position (m)", fontsize=7)
-    axes[0, 0].set_ylabel("height RMSE (cm)", fontsize=8)
-    axes[1, 0].set_ylabel("slope error (deg)", fontsize=8)
-    for ax in axes.ravel():
+def build(name, d, pts, spacing, refit):
+    builder, cache = MAPS[name]
+    path = CACHE / f"{d.name}_{spacing:g}m_{name}.pkl"
+    if cache and path.exists() and not refit:
+        return pickle.loads(path.read_bytes()), True
+    m = builder(d, pts)
+    if cache:
+        CACHE.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(pickle.dumps(m))
+    return m, False
+
+
+def _style(axes):
+    for ax in np.ravel(axes):
         ax.tick_params(labelsize=7, colors=TEXT2)
         ax.grid(color="#e6e6e6", lw=0.6)
         ax.set_axisbelow(True)
         ax.set_ylim(bottom=0)
         for sp in ("top", "right"):
             ax.spines[sp].set_visible(False)
+
+
+def _panels(regions, height=3.6):
+    return plt.subplots(
+        2, len(regions), figsize=(7.0, height), sharex=True, sharey="row", layout="constrained"
+    )
+
+
+def plot_spacing(results: dict, path: Path) -> None:
+    regions = list(results)
+    fig, axes = _panels(regions)
+    for j, reg in enumerate(regions):
+        for name in MAPS:
+            runs = [results[reg]["spacings"].get(f"{s:g}", {}).get(name) for s in SPACINGS]
+            if not any(runs):
+                continue
+            for i, (key, scale, _) in enumerate(METRICS):
+                v = [r["all"][key] * scale if r else np.nan for r in runs]
+                axes[i, j].plot(SPACINGS, v, "-o", color=COLORS[name], lw=2, ms=4, label=name)
+        axes[0, j].set_title(reg, fontsize=9)
+        axes[1, j].set_xlabel("mapping spacing (m)", fontsize=7)
+        axes[1, j].set_xticks(SPACINGS)
+    for i, (_, _, label) in enumerate(METRICS):
+        axes[i, 0].set_ylabel(label, fontsize=8)
+    _style(axes)
     axes[0, -1].legend(fontsize=7, frameon=False)
-    FIG.mkdir(exist_ok=True)
+    fig.savefig(path.with_suffix(".pdf"))
+    fig.savefig(path.with_suffix(".png"), dpi=160)
+
+
+def plot_density(results: dict, path: Path) -> None:
+    regions = list(results)
+    fig, axes = _panels(regions, height=3.8)
+    xs = np.arange(len(DENSITY_LABELS))
+    for j, reg in enumerate(regions):
+        for name in MAPS:
+            runs = [r[name] for r in results[reg]["spacings"].values() if name in r]
+            if not runs:
+                continue
+            pooled = [pool([r["by_density"][b] for r in runs]) for b in xs]
+            for i, (key, scale, _) in enumerate(METRICS):
+                # Bins with < MIN_BIN points (e.g. ">200": a few steep bank cells) are hidden.
+                v = np.array([p[key] * scale if p["n_ok"] >= MIN_BIN else np.nan for p in pooled])
+                axes[i, j].plot(xs, v, "-o", color=COLORS[name], lw=2, ms=4, label=name)
+        axes[0, j].set_title(reg, fontsize=9)
+        axes[1, j].set_xticks(xs, DENSITY_LABELS, rotation=60)
+        axes[1, j].set_xlabel("mapping points per 0.25 m cell", fontsize=7)
+    for i, (_, _, label) in enumerate(METRICS):
+        axes[i, 0].set_ylabel(label, fontsize=8)
+    _style(axes)
+    axes[0, -1].legend(fontsize=7, frameon=False)
     fig.savefig(path.with_suffix(".pdf"))
     fig.savefig(path.with_suffix(".png"), dpi=160)
 
 
 def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
+    ap.add_argument("--refit", action="store_true", help="ignore cached fitted maps")
+    args = ap.parse_args()
+
     terrain = Terrain.from_geotiff()
     results = {}
     for reg in REGION_NAMES:
         d = load_region(reg)
-        grid = eval_grid(terrain, d.region, d.positions)
-        results[reg] = {"n_points": len(d.points), "n_eval": len(grid.x), "maps": {}}
-        for name, build in MAPS.items():
-            t0 = time.perf_counter()
-            try:
-                m = build(d)
-            except NotImplementedError:
-                print(f"{reg}: {name} map not implemented yet, skipped")
-                continue
-            res = evaluate(m, grid)
-            res["build_seconds"] = time.perf_counter() - t0
-            if isinstance(m, GridMap):
-                res["empty_cell_fraction"] = m.empty_fraction
-            results[reg]["maps"][name] = res
-            a = res["all"]
-            print(
-                f"{reg:7s} {name:6s} height RMSE {100 * a['height_rmse']:.2f} cm, "
-                f"bias {100 * a['height_bias']:+.2f} cm, slope error {a['slope_angle_mae']:.2f} deg"
-            )
+        grid = eval_grid(terrain, d.region)
+        results[reg] = {"n_eval": len(grid.x), "spacings": {}}
+        for spacing in SPACINGS:
+            pts = d.subset(spacing)
+            density = points_per_cell(pts, grid)
+            run = results[reg]["spacings"][f"{spacing:g}"] = {}
+            for name in MAPS:
+                t0 = time.perf_counter()
+                try:
+                    m, cached = build(name, d, pts, spacing, args.refit)
+                except NotImplementedError:
+                    print(f"{reg} {spacing:g} m: {name} not implemented yet, skipped")
+                    continue
+                res = evaluate(m, grid, density)
+                res |= {"n_points": len(pts), "seconds": time.perf_counter() - t0}
+                res["cached"] = cached
+                run[name] = res
+                a = res["all"]
+                print(
+                    f"{reg:7s} {spacing:4g} m {name:6s} {len(pts) / 1e6:5.2f} M pts  "
+                    f"height RMSE {100 * a['height_rmse']:5.2f} cm  "
+                    f"slope err {a['slope_angle_mae']:.2f} deg  "
+                    f"empty cells {np.mean(density == 0):.1%}"
+                )
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / "results.json").write_text(json.dumps(results, indent=1))
-    plot(results, FIG / "e1_map_error")
-    print(f"wrote {OUT / 'results.json'} and {FIG / 'e1_map_error.pdf'}")
+    FIG.mkdir(exist_ok=True)
+    plot_spacing(results, FIG / "e1_spacing")
+    plot_density(results, FIG / "e1_density")
+    print(f"wrote {OUT / 'results.json'}, {FIG / 'e1_spacing.pdf'}, {FIG / 'e1_density.pdf'}")
 
 
 if __name__ == "__main__":

@@ -18,7 +18,6 @@ from typing import Protocol
 
 import numpy as np
 from scipy.interpolate import griddata
-from scipy.spatial import cKDTree
 
 from terrain_localization.frames import rotation
 from terrain_localization.husky import Husky
@@ -43,8 +42,19 @@ class RegionData:
     name: str
     region: Region
     points: np.ndarray  # (M, 3) world mapping points, built with the noisy poses
-    positions: np.ndarray  # (n, 2) mapping positions (true), for distance binning
-    scan_index: np.ndarray  # (M,) which mapping scan each point came from
+    positions: np.ndarray  # (n, 2) mapping positions (true)
+    point_position: np.ndarray  # (M,) index into `positions` of each point's scan
+    base_spacing: float  # m, spacing of the mapping position grid
+
+    def subset(self, spacing: float) -> np.ndarray:
+        """Points from the mapping positions on a coarser grid: every
+        (spacing / base_spacing)-th position in x and y (same subset for every map)."""
+        step = int(round(spacing / self.base_spacing))
+        g = np.round(
+            (self.positions - [self.region.x0, self.region.y0]) / self.base_spacing - 0.5
+        ).astype(int)
+        keep_pos = (g[:, 0] % step == 0) & (g[:, 1] % step == 0)
+        return self.points[keep_pos[self.point_position]]
 
 
 def scan_to_world(s: dict, poses: np.ndarray, robot: Husky) -> tuple[np.ndarray, np.ndarray]:
@@ -63,7 +73,14 @@ def load_region(name: str, directory: Path = REGIONS_DIR) -> RegionData:
     params = json.loads(str(s["params_json"]))
     robot = Husky(**params["husky"])
     pts, idx = scan_to_world(s, s["poses_noisy"], robot)
-    return RegionData(name, Region(**params["region"]), pts, s["positions"], idx)
+    return RegionData(
+        name,
+        Region(**params["region"]),
+        pts,
+        s["positions"],
+        s["position_index"][idx],
+        params["grid_spacing"],
+    )
 
 
 # --- Grid baseline ----------------------------------------------------------------------
@@ -142,11 +159,3 @@ class NeuralHeightField:
 
     def gradient(self, x: np.ndarray, y: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         raise NotImplementedError
-
-
-def nearest_position_distance(positions: np.ndarray, x: np.ndarray, y: np.ndarray) -> np.ndarray:
-    return (
-        cKDTree(positions)
-        .query(np.column_stack([np.ravel(x), np.ravel(y)]))[0]
-        .reshape(np.shape(x))
-    )

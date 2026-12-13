@@ -47,16 +47,19 @@ def _grid():
     x = np.linspace(1000.5, 1019.5, 50)
     y = np.full(50, 2010.0)
     gx, gy = Exact().gradient(x, y)
-    return EvalGrid(x, y, plane(x, y), gx, gy, distance=np.linspace(0, 3.9, 50))
+    return EvalGrid(REG, x, y, plane(x, y), gx, gy, cell=np.arange(50))
+
+
+DENSITY = np.repeat([0, 2, 50, 500], [10, 10, 15, 15])  # points per cell
 
 
 def test_evaluate_exact_map_has_zero_error_and_bins_partition():
-    res = evaluate(Exact(), _grid())
+    res = evaluate(Exact(), _grid(), DENSITY)
     assert res["all"]["height_rmse"] == 0 and res["all"]["gradient_rmse"] == 0
-    assert sum(b["n"] for b in res["by_distance"]) == 50
+    assert [b["n"] for b in res["by_density"] if b["n"]] == [10, 10, 15, 15]
 
 
 def test_evaluate_reports_height_offset():
-    res = evaluate(Offset(), _grid())
+    res = evaluate(Offset(), _grid(), DENSITY)
     assert abs(res["all"]["height_rmse"] - 0.03) < 1e-9
     assert abs(res["all"]["height_bias"] - 0.03) < 1e-9
