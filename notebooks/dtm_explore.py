@@ -29,7 +29,13 @@ def _(full, mo):
     w, h = int(full.right - full.left), int(full.top - full.bottom)
     x = mo.ui.range_slider(0, w, value=[0, w], step=5, label="East (m)", full_width=True)
     y = mo.ui.range_slider(0, h, value=[0, h], step=5, label="North (m)", full_width=True)
-    mo.vstack([x, y, mo.md("Narrow both ranges to zoom; the window is re-read at full 0.25 m resolution.")])
+    mo.vstack(
+        [
+            x,
+            y,
+            mo.md("Narrow both ranges to zoom; the window is re-read at full 0.25 m resolution."),
+        ]
+    )
     return x, y
 
 
@@ -60,7 +66,9 @@ def _(LightSource, extent, mo, plt, res, z):
     ls = LightSource(azdeg=315, altdeg=35)
     shade = ls.hillshade(z.filled(z.min()), vert_exag=3, dx=res, dy=res)
 
-    fig, axes = plt.subplots(1, 2, figsize=(15, 6), constrained_layout=True, sharex=True, sharey=True)
+    fig, axes = plt.subplots(
+        1, 2, figsize=(15, 6), constrained_layout=True, sharex=True, sharey=True
+    )
     im = axes[0].imshow(z, extent=extent, cmap="viridis")
     axes[0].set_title("DTM elevation (ellipsoid height)")
     fig.colorbar(im, ax=axes[0], shrink=0.8, label="m (assumed)")

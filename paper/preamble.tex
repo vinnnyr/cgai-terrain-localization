@@ -1,0 +1,36 @@
+% Package loading and document settings. Input from main.tex.
+
+% Page layout
+\usepackage[margin=1in]{geometry}
+
+% Fonts and typography
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+
+% Figures and tables
+\usepackage{graphicx}
+\graphicspath{{../figures/}}
+\usepackage{booktabs}
+
+% Math and units
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{siunitx}
+
+% Color
+\usepackage{xcolor}
+
+% Bibliography
+\usepackage[backend=biber,style=numeric,sorting=none]{biblatex}
+\addbibresource{refs.bib}
+
+% Links and cross-references (hyperref near the end; cleveref after hyperref)
+\usepackage{hyperref}
+\hypersetup{
+  colorlinks=true,
+  linkcolor=blue!60!black,
+  citecolor=green!40!black,
+  urlcolor=blue!60!black,
+}
+\usepackage{cleveref}

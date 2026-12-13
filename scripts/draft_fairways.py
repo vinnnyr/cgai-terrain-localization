@@ -29,8 +29,9 @@ from shapely.geometry import mapping, shape
 
 RAW = Path("data/raw/midnight_sun")
 OUT = Path("data/derived/midnight_sun")
-DTM = RAW / "Midnight_Sun_Golf_Course_Lidar_Digital_Terrain_Model_10Sept2023_WGS84UTMZone6N_Ellipsoid_Height_25cm.tif"
-DSM = RAW / "Midnight_Sun_Golf_Course_Lidar_Digital_Surface_Model_10Sept2023_WGS84UTMZone6N_Ellipsoid_Height_25cm.tif"
+_SUFFIX = "10Sept2023_WGS84UTMZone6N_Ellipsoid_Height_25cm.tif"
+DTM = RAW / f"Midnight_Sun_Golf_Course_Lidar_Digital_Terrain_Model_{_SUFFIX}"
+DSM = RAW / f"Midnight_Sun_Golf_Course_Lidar_Digital_Surface_Model_{_SUFFIX}"
 OVERPASS = "https://overpass-api.de/api/interpreter"
 COURSE_NAME = "Midnight Sun Golf Course"
 
@@ -39,11 +40,18 @@ def fetch_course_boundary(bounds_wgs84, crs, cache: Path) -> dict:
     """Course outline from OSM (leisure=golf_course), reprojected to `crs`. Cached."""
     if not cache.exists():
         s, w, n, e = bounds_wgs84[1], bounds_wgs84[0], bounds_wgs84[3], bounds_wgs84[2]
-        query = f'[out:json][timeout:60];way["leisure"="golf_course"]["name"="{COURSE_NAME}"]({s},{w},{n},{e});out geom;'
+        query = (
+            f'[out:json][timeout:60];way["leisure"="golf_course"]["name"="{COURSE_NAME}"]'
+            f"({s},{w},{n},{e});out geom;"
+        )
         # The public Overpass server is often at capacity; back off and retry.
         for attempt in range(5):
-            r = httpx.post(OVERPASS, data={"data": query}, timeout=120,
-                           headers={"User-Agent": "terrain-data-script/0.1"})
+            r = httpx.post(
+                OVERPASS,
+                data={"data": query},
+                timeout=120,
+                headers={"User-Agent": "terrain-data-script/0.1"},
+            )
             if r.status_code == 200 and r.text.lstrip().startswith("{"):
                 break
             time.sleep(5 * 2**attempt)
@@ -64,11 +72,24 @@ def disk(radius_px: int) -> np.ndarray:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     ap.add_argument("--cell", type=float, default=1.0, help="working cell size, m (default 1)")
-    ap.add_argument("--max-height", type=float, default=0.3, help="DSM-DTM below this is open ground, m")
-    ap.add_argument("--min-width", type=float, default=8.0, help="drop features narrower than this (paths), m")
-    ap.add_argument("--min-area", type=float, default=1500.0, help="drop polygons smaller than this, m^2")
-    ap.add_argument("--fill-holes", type=float, default=150.0, help="fill holes smaller than this (bunkers), m^2")
-    ap.add_argument("--simplify", type=float, default=0.75, help="polygon simplification tolerance, m")
+    ap.add_argument(
+        "--max-height", type=float, default=0.3, help="DSM-DTM below this is open ground, m"
+    )
+    ap.add_argument(
+        "--min-width", type=float, default=8.0, help="drop features narrower than this (paths), m"
+    )
+    ap.add_argument(
+        "--min-area", type=float, default=1500.0, help="drop polygons smaller than this, m^2"
+    )
+    ap.add_argument(
+        "--fill-holes",
+        type=float,
+        default=150.0,
+        help="fill holes smaller than this (bunkers), m^2",
+    )
+    ap.add_argument(
+        "--simplify", type=float, default=0.75, help="polygon simplification tolerance, m"
+    )
     args = ap.parse_args()
 
     with rasterio.open(DTM) as dtm, rasterio.open(DSM) as dsm:
@@ -103,7 +124,7 @@ def main() -> None:
     mask |= np.isin(lbl, np.flatnonzero(sizes < args.fill_holes) + 1)
 
     features = []
-    for geom, val in shapes(mask.astype(np.uint8), mask=mask, transform=transform, connectivity=4):
+    for geom, _val in shapes(mask.astype(np.uint8), mask=mask, transform=transform, connectivity=4):
         poly = shape(geom).simplify(args.simplify, preserve_topology=True)
         if poly.area < args.min_area:
             continue
@@ -112,11 +133,13 @@ def main() -> None:
 
     fc = {"type": "FeatureCollection", "features": []}
     for i, (area, poly) in enumerate(features, 1):
-        fc["features"].append({
-            "type": "Feature",
-            "properties": {"id": i, "area_m2": round(area), "hole": None, "status": "draft"},
-            "geometry": transform_geom(crs, "EPSG:4326", mapping(poly), precision=7),
-        })
+        fc["features"].append(
+            {
+                "type": "Feature",
+                "properties": {"id": i, "area_m2": round(area), "hole": None, "status": "draft"},
+                "geometry": transform_geom(crs, "EPSG:4326", mapping(poly), precision=7),
+            }
+        )
 
     OUT.mkdir(parents=True, exist_ok=True)
     path = OUT / "fairways_draft.geojson"

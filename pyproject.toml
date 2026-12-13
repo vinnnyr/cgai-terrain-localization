@@ -1,6 +1,10 @@
 [project]
-name = "cgai-terrain-localization"
+name = "terrain-localization"
 version = "0.1.0"
+description = ""
+authors = [
+    { name = "Vinny Ruia", email = "vruia3@gatech.edu" }
+]
 requires-python = ">=3.12"
 dependencies = [
     "httpx>=0.29.0",
@@ -8,7 +12,29 @@ dependencies = [
     "lazrs>=0.9.0",
     "marimo>=0.26.1",
     "matplotlib>=3.11.2",
+    "numpy>=2.5.5",
     "rasterio>=1.5.2",
     "scipy>=1.18.1",
     "shapely>=2.2.0",
 ]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[dependency-groups]
+dev = [
+    "pre-commit>=4.7.0",
+    "ruff>=0.17.7",
+]
+
+[tool.ruff.lint.per-file-ignores]
+# marimo displays a cell's last bare expression as its output
+"notebooks/*.py" = ["B018"]

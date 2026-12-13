@@ -1,0 +1,6 @@
+# latexmk config (run `latexmk main.tex` from inside paper/)
+$pdf_mode = 1;            # build PDF with pdflatex
+$bibtex_use = 2;          # run biber/bibtex when needed; clean .bbl with -C
+$biber = 'biber %O %S';   # biblatex backend
+$out_dir = 'build';       # all outputs (and aux files) go to paper/build/
+@default_files = ('main.tex');
