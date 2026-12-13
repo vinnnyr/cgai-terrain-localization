@@ -1,0 +1,13 @@
+# AI use log
+
+Assistant: Claude Code (Claude Opus 5.5). One row per commit on branch `lidar-sampling`.
+"Core logic" names who wrote the algorithmic part of the commit; "AI did" lists the
+assistant's contribution.
+
+| Commit | Change | Core logic | AI did |
+|---|---|---|---|
+| 6eb18dc | pytest setup, `Terrain` skeleton, terrain tests | n/a (scaffolding) | Wrote the skeleton (GeoTIFF loading, masks), the tests, and checked the tests against a throwaway reference outside the repo |
+| e7787dc | Bicubic `Terrain.height` / `gradient` | Me | Explained the method and math, reviewed the code (suggested hoisting the column weights, not applied) |
+| cba11dd | notes.txt section 11a | Me (bullets) | Reviewed my bullets; added bracketed corrections (dh/dy sign, NaN radius) |
+| fdd22b1 | `Terrain.slope_stats`, notes section 11b | Me (derivation of the sqrt(1+s^2) factor) | Guided the derivation with hints; wrote `slope_stats` at my request; ran it; wrote the notes text from my derivation and our decisions |
+| 0cc0be7 | Status report `docs/lidar_simulator_status.md` | n/a | Wrote the report |
