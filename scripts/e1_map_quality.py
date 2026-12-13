@@ -10,7 +10,9 @@ map from those points (noisy poses), evaluate height and slope against the DTM
 on the region's fixed 0.25 m grid of open ground, binned by points per cell.
 Maps whose fit raises NotImplementedError (the neural field, until written) are
 skipped with a note. Maps with cache=True are pickled to data/processed/e1/cache/
-after fitting and reloaded on the next run.
+after fitting and reloaded on the next run; the cache file name includes a hash of
+the map's parameters, so changing one refits. The neural field is fitted with
+torch.manual_seed(0), and its parameters are recorded in results.json.
 
 Outputs:
     data/processed/e1/results.json
@@ -22,6 +24,7 @@ Outputs:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import pickle
 import time
@@ -29,6 +32,7 @@ from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
+import torch
 
 from terrain_localization.evaluate import (
     DENSITY_LABELS,
@@ -48,11 +52,28 @@ COLORS = {"grid": "#257de0", "neural": "#f47230"}  # categorical slots 1, 2
 TEXT2 = "#666666"
 MIN_BIN = 100  # evaluation points a density bin needs to be plotted
 
+
+def _fit_neural(d, pts):
+    torch.manual_seed(0)
+    return NeuralHeightField(d.region).fit(pts)
+
+
 # name -> (builder(region_data, points), cache the fitted map?)
 MAPS = {
     "grid": (lambda d, pts: GridMap(pts, d.region), False),
-    "neural": (lambda d, pts: NeuralHeightField(d.region).fit(pts), True),
+    "neural": (_fit_neural, True),
 }
+
+
+def map_params(name: str, d) -> dict:
+    """The parameters a cached map is fitted with (the neural field's constructor
+    defaults); part of the cache key and recorded in results.json."""
+    if name != "neural":
+        return {}
+    nf = NeuralHeightField(d.region)
+    return {k: getattr(v, "__name__", v) for k, v in sorted(vars(nf).items()) if k != "region"}
+
+
 METRICS = [
     ("height_rmse", 100.0, "height RMSE (cm)"),
     ("slope_angle_mae", 1.0, "slope error (deg)"),
@@ -61,7 +82,8 @@ METRICS = [
 
 def build(name, d, pts, spacing, refit):
     builder, cache = MAPS[name]
-    path = CACHE / f"{d.name}_{spacing:g}m_{name}.pkl"
+    key = hashlib.sha1(json.dumps(map_params(name, d)).encode()).hexdigest()[:8]
+    path = CACHE / f"{d.name}_{spacing:g}m_{name}_{key}.pkl"
     if cache and path.exists() and not refit:
         return pickle.loads(path.read_bytes()), True
     m = builder(d, pts)
@@ -159,6 +181,7 @@ def main() -> None:
                 res = evaluate(m, grid, density)
                 res |= {"n_points": len(pts), "seconds": time.perf_counter() - t0}
                 res["cached"] = cached
+                res["params"] = map_params(name, d)
                 run[name] = res
                 a = res["all"]
                 print(
