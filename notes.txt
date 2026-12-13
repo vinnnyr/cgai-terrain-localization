@@ -40,8 +40,13 @@ METHODOLOGY
 2. DTM inspection (rasterio)
    - Cell size 0.25 m, 4904 x 3446 cells
    - CRS EPSG:32606 (WGS 84 / UTM zone 6N)
-   - Heights are ellipsoidal, not orthometric (above sea level). Vertical units
-     are not declared in the GeoTIFF and assumed to be metres.
+   - Heights are ellipsoidal, not orthometric (above sea level), in METRES.
+     The GeoTIFF does not declare vertical units, but the EML metadata does:
+     for the DTM and DSM, attributeDefinition "Elevation in Ellipsoidal
+     Heights in meters", standardUnit "meter". Vertical and horizontal
+     accuracy are reported as "unknown".
+     Sanity check: a ~38 m drop across ~1.2 km fits the ~3 deg median slopes
+     only if heights are in metres.
    - Nodata -3.4028e38 (float32 min); 29.6% of cells are nodata, because the
      footprint is L-shaped and the SE quadrant is empty.
    - Elevation 186.44 - 227.74
@@ -70,9 +75,10 @@ METHODOLOGY
    Note: the public Overpass server sometimes returns 502 "at capacity", so
    retry with backoff.
 
-5. Open-ground boundary from vegetation height (DSM - DTM)
-   scripts/draft_fairways.py ->
-   data/derived/midnight_sun/fairways_draft.geojson (WGS84)
+5. Drivable area from vegetation height (DSM - DTM)
+   scripts/drivable_area.py ->
+   data/derived/midnight_sun/drivable_area.geojson (WGS84)
+   (Previously named draft_fairways.py / fairways_draft.geojson.)
    Steps:
      a. Vegetation height = DSM - DTM at 0.25 m; nodata is treated as not open.
      b. Block-max to a 1 m working grid, so any tall pixel marks the cell as
@@ -89,10 +95,14 @@ METHODOLOGY
    so in the DSM, fairway, rough, greens and paths are all at 0 m, and the
    course is one open former farm field. Only the eastern holes are split by
    tree lines.
-   Use it as the course play-area boundary, not as fairway polygons.
+   Decision: use it as the DRIVABLE AREA. Fairway vs rough does not matter
+   for localisation: the ground under the grass is the DTM either way, and a
+   mower drives both. What matters is that the ground is open and measured by
+   the lidar, and this mask gives exactly that. Trees are excluded, which also
+   removes the main areas where the DTM would be interpolated.
    Code: the logic is in src/terrain_localization/open_ground.py. It is shared
    by the script and by the notebook (notebooks/dtm_explore.py, section
-   "Open-ground boundary"), which shows each step as a panel, has sliders for
+   "Drivable area"), which shows each step as a panel, has sliders for
    every parameter, and can save the GeoJSON.
 
 6. Orthomosaic inspection (rasterio)
@@ -116,13 +126,94 @@ METHODOLOGY
    -> Hand-digitizing fairways on the ortho is feasible. Automatic colour
       classification is likely unreliable without texture features.
 
-7. Fairway delineation (TODO)
-   Plan: trace fairway polygons over the ortho (QGIS, or geojson.io over the
-   course area), starting from the step-5 boundary.
+7. Fairway delineation: DROPPED
+   Not needed for localisation (see step 5). If fairway labels are wanted for
+   a figure, trace two or three by hand for illustration only.
+
+8. Relief in the drivable area
+   DTM averaged to 1 m, analysed 5 m inside the drivable-area edges (36.8 ha).
+   - Elevation in the play area: 186.8-225.0 m (~38 m, mostly one broad slope)
+   - Slope (median / p90 / p99): 2.9 / 6.0 / 11.9 deg
+   - Residual after removing a Gaussian-smoothed copy, std (p5..p95):
+       2 m: 5.0 cm (-7.8..7.6), 5 m: 12.7 cm (-20..20),
+       10 m: 22.3 cm (-36..36), 25 m: 37.3 cm (-65..58)
+   - Plane-detrended tiles: 25 m tiles median peak-to-peak 71 cm (p90 132 cm),
+     50 m tiles median 128 cm (p90 222 cm)
+   - DTM pixel-noise proxy at 0.25 m: ~1.3 cm std
+   -> Decimetre relief at metre-to-10 m scales, well above noise: hummocky,
+      irregular thermokarst texture, plus sharp man-made features (tees,
+      green edges, pond banks, cart-path embankments).
+
+9. Flight-line stripe test
+   Code: src/terrain_localization/terrain_checks.py, run by
+   scripts/terrain_checks.py (DTM at 0.5 m, drivable area, 13 s).
+   Why: strip-misalignment artefacts are false bumps. They would make
+   localisation look easier than it really is, biasing the headline result.
+   Expected artefact signature: features parallel to one flight direction,
+   repeating at the line spacing. Here: 60 m AGL, ~85 m L1 swath, 50%
+   sidelap -> ~42 m spacing. The flight direction is not in the metadata.
+   a. Directional variance of the residual's derivative, whole drivable area
+      (5 m inset): max/min = 1.16 / 1.18 / 1.19 at 5 / 10 / 25 m detrend.
+      Features run slightly along az 70 deg. That is weak anisotropy, not
+      stripes.
+   b. Whitened angular power spectrum on 13 open 128 m tiles (plane-detrended,
+      Hann window, each frequency ring normalised by its mean so the red terrain
+      spectrum doesn't let a few long-wavelength FFT cells dominate; an earlier
+      unwhitened version gave spurious peaks at FFT grid angles 0/26.6/45/63.4
+      deg): site-mean maximum 1.43 (2-8 m), 1.47 (8-20 m), 2.17 (20-60 m), with
+      per-tile peak azimuths scattered across 0-170 deg. Flight lines would
+      give one strong azimuth in every tile.
+   c. Profile autocorrelation across the dominant (70 deg) and secondary
+      (50 deg) feature directions, 25 m detrend: -0.12 / -0.02 at 42 m and
+      +0.12 / -0.10 at 84 m. There is no peak at the line spacing.
+   d. Visual check (E 470000-470320, N 7197120-7197320): the diagonal bands
+      seen earlier coincide with real features in the orthomosaic (cart-path
+      embankment, pond banks, a round tee mound).
+   Conclusion: no evidence of flight-line artefacts at a level that matters,
+   so no notch filter was applied. Residual risk: faint fine streaks could
+   still exist at the cm level. The flight direction could be confirmed from
+   the point cloud's GPS time / scan geometry, but that was judged not worth
+   the 27 GB download.
+
+10. Patch-uniqueness test (H4 check; baseline for experiment E3)
+   For each location: a 50 m x 50 m patch of the detrended DTM (0.5 m), NCC
+   against every shift within +-20 m. Locations every 25 m whose search
+   region is >= 90% drivable: n = 274.
+   Metrics: main-lobe 1-sigma widths (connected NCC > 0.5 region around zero
+   shift, NCC-weighted second moments), elongation = major/minor, and the
+   highest separate secondary peak (local max in a 3 m neighbourhood, outside
+   the main NCC > 0.5 lobe, not on the search border).
+   Two earlier versions of the false-match score were wrong:
+   (1) "best match >= 3 m away": with lobes 3-7 m wide, 3 m away is still on
+       the main lobe.
+   (2) "any local max other than the centre": this counted ridge
+       continuations inside elongated lobes, which reached the search edge
+       (max 0.80), as false matches.
+   Results:
+                         detrend 25 m       detrend 10 m
+     no secondary peak     89%                64%
+     secondary NCC         median 0.24,       median 0.22,
+                           max 0.55           max 0.54
+     lobe 1-sigma (median) 3.6 x 7.5 m        2.4 x 4.4 m
+     major-axis p90        11.0 m             6.7 m
+     elongation median     1.90               1.78
+     ridge (elong. > 3)    8%                 9%
+   -> Every location has a single dominant peak, so there is no aliasing
+      within +-20 m. Lobes are moderately elongated (~2:1). About 8-9% of
+      locations are ridge-like, i.e. one direction is weakly constrained;
+      these cluster in parts of the south and west fields.
+   Caveat: this is a noiseless self-match. It measures ambiguity, not
+   achievable accuracy under sensor noise or map error. Next: repeat with
+   noisy, partial or resampled query patches.
+   Figure: data/derived/midnight_sun/checks/uniqueness_map.png
+   Interactive version: notebooks/dtm_explore.py, section "Patch uniqueness"
+   (adjustable detrend, patch size, search radius and grid spacing; select a
+   location to see its patch and NCC surface).
 
 
 OPEN QUESTIONS / TODO
 ---------------------
-- Confirm the vertical units from the EML metadata.
-- Point cloud (27 GB) not yet inspected: point count, class counts, density.
-- Rename fairways_draft.geojson to reflect that it is an open-ground boundary.
+- Point cloud (27 GB): skipped. The stripe test (section 9) covers its main
+  use, a data-quality check. Revisit only if the flight direction or
+  per-strip quality is needed.
+- Uniqueness test with sensor noise / partial patches (section 10 caveat).

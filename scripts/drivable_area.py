@@ -1,14 +1,14 @@
-"""Write the open-ground / play-area boundary for the Midnight Sun Golf Course.
+"""Write the drivable area (open, lidar-measured ground) for the Midnight Sun Golf Course.
 
-Derived from DSM - DTM, clipped to the OSM course outline. This does NOT separate
-fairway from rough (see terrain_localization.open_ground). Review the polygons in
-geojson.io before treating them as fairways.
+Derived from DSM - DTM, clipped to the OSM course outline. It does not separate
+fairway from rough, and does not need to: a mower drives both, and the ground under
+the grass is the DTM either way (see terrain_localization.open_ground).
 
 Usage:
-    uv run scripts/draft_fairways.py
-    uv run scripts/draft_fairways.py --max-height 0.3 --min-width 8 --min-area 1500
+    uv run scripts/drivable_area.py
+    uv run scripts/drivable_area.py --max-height 0.3 --min-width 8 --min-area 1500
 
-Output: data/derived/midnight_sun/fairways_draft.geojson (WGS84, for geojson.io)
+Output: data/derived/midnight_sun/drivable_area.geojson (WGS84, for geojson.io)
 """
 
 from __future__ import annotations
@@ -42,7 +42,7 @@ def main() -> None:
     polys = polygonize(steps["filled"], grid, p)
 
     DERIVED.mkdir(parents=True, exist_ok=True)
-    path = DERIVED / "fairways_draft.geojson"
+    path = DERIVED / "drivable_area.geojson"
     path.write_text(json.dumps(to_geojson(polys, grid)))
     total = sum(g.area for g in polys)
     print(f"wrote {len(polys)} candidate polygons, {total / 1e4:.1f} ha -> {path}")

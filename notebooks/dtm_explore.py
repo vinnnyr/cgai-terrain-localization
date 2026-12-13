@@ -194,7 +194,7 @@ def _(mo, res, z):
 @app.cell
 def _(mo):
     mo.md("""
-    ## Open-ground boundary (draft fairways)
+    ## Drivable area (open ground)
 
     Vegetation height = DSM − DTM, block-max reduced to 1 m. Cells below the height
     threshold are open ground. The open ground is clipped to the OpenStreetMap course
@@ -202,8 +202,9 @@ def _(mo):
     holes (bunkers) are filled, and the result is polygonized.
 
     **Caveat:** mown grass is below lidar resolution, so fairway, rough, greens and
-    paths all read ~0 m. This gives the *play-area* boundary; it cannot separate
-    fairway from rough. See `notes.txt`, methodology sections 5–6.
+    paths all read ~0 m, so this cannot separate fairway from rough. It doesn't need
+    to: a mower drives both, and this is the drivable, lidar-measured area.
+    See `notes.txt`, methodology sections 5–6.
     """)
     return
 
@@ -293,7 +294,7 @@ def _(DTM, LightSource, Resampling, course, fit, grid, np, params, plt, polys, r
 
 @app.cell
 def _(mo, polys):
-    save = mo.ui.run_button(label="Save as data/derived/midnight_sun/fairways_draft.geojson")
+    save = mo.ui.run_button(label="Save as data/derived/midnight_sun/drivable_area.geojson")
     _total = sum(g.area for g in polys)
     mo.vstack(
         [
@@ -319,10 +320,190 @@ def _(mo, polys):
 @app.cell
 def _(grid, json, mo, og, polys, save):
     mo.stop(not save.value)
-    _path = og.DERIVED / "fairways_draft.geojson"
+    _path = og.DERIVED / "drivable_area.geojson"
     _path.parent.mkdir(parents=True, exist_ok=True)
     _path.write_text(json.dumps(og.to_geojson(polys, grid)))
     mo.md(f"Saved {len(polys)} polygons to `{_path}`. Drag it into geojson.io to edit.")
+    return
+
+
+@app.cell
+def _(mo):
+    mo.md("""
+    ## Patch uniqueness (H4 check)
+
+    Each location takes a square patch of the detrended DTM (0.5 m) and computes its
+    normalised cross-correlation (NCC) against every shift within the search radius.
+    **One sharp peak** means the spot can be localised. **An elongated lobe** ("ridge")
+    means one direction can't be pinned down. **A strong secondary peak** means
+    aliasing. Only locations whose search region is ≥ 90% drivable are used.
+
+    This is a noiseless self-match, so it measures ambiguity, not accuracy under
+    sensor noise. Code: `terrain_localization.terrain_checks`; see `notes.txt`,
+    section 10. The drivable mask here uses the default parameters, not the sliders
+    above.
+    """)
+    return
+
+
+@app.cell
+def _():
+    from terrain_localization import terrain_checks as tc
+
+    surface = tc.load(0.5)
+    return surface, tc
+
+
+@app.cell
+def _(mo):
+    uniq_ui = mo.ui.dictionary(
+        {
+            "detrend": mo.ui.dropdown(["5", "10", "25", "50"], value="25", label="Detrend (m)"),
+            "patch": mo.ui.slider(20, 80, step=5, value=50, label="Patch size (m)"),
+            "search": mo.ui.slider(5, 30, step=5, value=20, label="Search radius ± (m)"),
+            "step": mo.ui.slider(10, 50, step=5, value=25, label="Grid spacing (m)"),
+        }
+    ).form(submit_button_label="Run uniqueness test")
+    uniq_ui
+    return (uniq_ui,)
+
+
+@app.cell
+def _(mo, np, surface, tc, uniq_ui):
+    # Defaults until the form is submitted, so the section shows results on load.
+    _v = uniq_ui.value or {"detrend": 25, "patch": 50, "search": 20, "step": 25}
+    u = {k: float(v) for k, v in _v.items()}
+    resid = tc.residual(surface, u["detrend"])
+    with mo.status.spinner("Correlating patches..."):
+        uniq = tc.uniqueness_grid(
+            surface, resid, patch_m=u["patch"], search_m=u["search"], step_m=u["step"]
+        )
+    for _k, _r in enumerate(uniq, 1):
+        _r["id"] = _k
+        _r["elong"] = _r["major"] / _r["minor"]
+    _sec = np.array([r["second"] for r in uniq])
+    _mi = np.array([r["minor"] for r in uniq])
+    _ma = np.array([r["major"] for r in uniq])
+    _el = _ma / _mi
+    mo.md(
+        f"**{len(uniq)} locations** · no secondary peak **{np.mean(np.isnan(_sec)):.0%}** · "
+        f"secondary NCC median {np.nanmedian(_sec):.2f}, max {np.nanmax(_sec):.2f} · "
+        f"lobe 1σ {np.median(_mi):.1f} × {np.median(_ma):.1f} m (median) · "
+        f"elongation median {np.median(_el):.2f}, ridge (> 3) **{np.mean(_el > 3):.0%}**"
+        if uniq
+        else "No locations pass the ≥ 90% drivable filter with these settings."
+    )
+    return resid, u, uniq
+
+
+@app.cell
+def _(mo, uniq):
+    uniq_table = mo.ui.table(
+        [
+            {
+                "id": r["id"],
+                "E": round(r["e"]),
+                "N": round(r["n"]),
+                "lobe minor (m)": round(r["minor"], 2),
+                "lobe major (m)": round(r["major"], 2),
+                "elongation": round(r["elong"], 2),
+                "2nd peak": None if r["second"] != r["second"] else round(r["second"], 2),
+            }
+            for r in uniq
+        ],
+        selection="single",
+        page_size=8,
+        label="Select a location to see its patch and NCC surface",
+    )
+    uniq_table
+    return (uniq_table,)
+
+
+@app.cell
+def _(fit, np, plt, surface, uniq, uniq_table):
+    _sel = uniq_table.value[0]["id"] if uniq_table.value else None
+    _H, _W = surface.mask.shape
+    _ext = (
+        surface.left,
+        surface.left + _W * surface.px,
+        surface.top - _H * surface.px,
+        surface.top,
+    )
+    _e = np.array([r["e"] for r in uniq])
+    _n = np.array([r["n"] for r in uniq])
+    _fig, _axes = plt.subplots(1, 2, figsize=(16, 6), constrained_layout=True)
+    for _ax, _val, _lab, _cm, _vr in (
+        (
+            _axes[0],
+            [r["major"] for r in uniq],
+            "lobe width, weakest axis (m, 1σ)",
+            "viridis",
+            (2, 12),
+        ),
+        (_axes[1], [r["elong"] for r in uniq], "elongation (> 3 = ridge)", "plasma", (1, 4)),
+    ):
+        _ax.imshow(np.where(surface.mask, 0.3, 1.0), cmap="gray", vmin=0, vmax=1, extent=_ext)
+        _sc = _ax.scatter(_e, _n, c=_val, cmap=_cm, vmin=_vr[0], vmax=_vr[1], s=45, ec="k", lw=0.3)
+        _fig.colorbar(_sc, ax=_ax, shrink=0.75, label=_lab)
+        if _sel is not None:
+            _r = uniq[_sel - 1]
+            _ax.scatter([_r["e"]], [_r["n"]], s=260, facecolors="none", edgecolors="cyan", lw=2.5)
+        _ax.ticklabel_format(useOffset=False, style="plain")
+        _ax.tick_params(labelsize=8)
+    _axes[0].set_title("Peak sharpness: width along the weakest direction")
+    _axes[1].set_title("Direction ambiguity: lobe elongation")
+    fit(_fig)
+    return
+
+
+@app.cell
+def _(fit, np, plt, resid, surface, tc, u, uniq, uniq_table):
+    _P, _S = round(u["patch"] / surface.px), round(u["search"] / surface.px)
+    _el = np.array([r["elong"] for r in uniq])
+    _ma = np.array([r["major"] for r in uniq])
+    _sec = np.array([r["second"] for r in uniq])
+    if uniq_table.value:
+        _picks = [(f"location {uniq_table.value[0]['id']}", uniq_table.value[0]["id"] - 1)]
+    else:
+        _picks = [
+            ("sharpest", int(np.argmin(_ma))),
+            ("median", int(np.argsort(_ma)[len(_ma) // 2])),
+            ("most elongated", int(np.argmax(_el))),
+            ("highest 2nd peak", int(np.nanargmax(_sec)) if np.isfinite(_sec).any() else 0),
+        ]
+    _fig, _axes = plt.subplots(
+        2,
+        len(_picks),
+        figsize=(4.5 * max(len(_picks), 2), 8.5),
+        squeeze=False,
+        constrained_layout=True,
+    )
+    _half = u["patch"] / 2
+    for _k, (_name, _ix) in enumerate(_picks):
+        _r = uniq[_ix]
+        _patch = resid[_r["i"] : _r["i"] + _P, _r["j"] : _r["j"] + _P]
+        _C = tc.ncc_surface(resid, _r["i"], _r["j"], _P, _S)
+        _lim = np.percentile(np.abs(_patch), 98)
+        _axes[0, _k].imshow(
+            _patch, cmap="RdBu_r", vmin=-_lim, vmax=_lim, extent=(-_half, _half, -_half, _half)
+        )
+        _axes[0, _k].set_title(f"{_name} (id {_r['id']}): patch, ±{_lim:.2f} m", fontsize=10)
+        _sx = u["search"]
+        _im = _axes[1, _k].imshow(
+            _C, cmap="magma", vmin=-0.2, vmax=1, extent=(-_sx, _sx, -_sx, _sx)
+        )
+        _axes[1, _k].contour(np.flipud(_C), levels=[0.5], colors="c", extent=(-_sx, _sx, -_sx, _sx))
+        _second = "none" if np.isnan(_r["second"]) else f"{_r['second']:.2f}"
+        _axes[1, _k].set_title(
+            f"NCC vs shift: lobe {_r['minor']:.1f}×{_r['major']:.1f} m, 2nd {_second}",
+            fontsize=10,
+        )
+        _axes[1, _k].set_xlabel("shift east (m)")
+    for _a in _axes[:, len(_picks) :].ravel():
+        _a.axis("off")
+    _axes[1, 0].set_ylabel("shift north (m)")
+    _fig.colorbar(_im, ax=_axes[1, :], shrink=0.8, label="NCC (cyan = 0.5)")
+    fit(_fig)
     return
 
 

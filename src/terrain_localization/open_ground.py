@@ -5,7 +5,7 @@ mown grass is below lidar resolution, so fairway, rough, greens and paths all re
 ~0 m. The result is an open-ground boundary clipped to the OSM course outline, not
 fairway polygons. See notes.txt, methodology section 5.
 
-Used by scripts/draft_fairways.py and notebooks/dtm_explore.py.
+Used by scripts/drivable_area.py and notebooks/dtm_explore.py.
 """
 
 from __future__ import annotations
@@ -156,7 +156,12 @@ def to_geojson(polys: list[Polygon], grid: Grid) -> dict:
         "features": [
             {
                 "type": "Feature",
-                "properties": {"id": i, "area_m2": round(g.area), "hole": None, "status": "draft"},
+                "properties": {
+                    "id": i,
+                    "area_m2": round(g.area),
+                    "hole": None,
+                    "status": "drivable",
+                },
                 "geometry": transform_geom(grid.crs, "EPSG:4326", mapping(g), precision=7),
             }
             for i, g in enumerate(polys, 1)
