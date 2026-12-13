@@ -18,6 +18,6 @@ assistant's contribution.
 | 417576b | Checkpoint 8 code: random azimuth phase per scan (my decision, AI's recommendation), `scripts/simulate_scans.py` (generator CLI, saved arrays, summary stats), `scripts/plot_scans.py` (figure) | AI (assigned to AI in the revised plan) | Implemented all of it |
 | 418d479 | Checkpoint 8 outputs: ran the pipeline (both sets in data/processed/, not committed), `figures/lidar_scans.pdf`/`.png`, figure styling fixes | AI | Ran the generator and figure script, inspected the figure, adjusted its styling |
 | 6d65c60 | Study regions: `regions.py` (score 60 x 60 m windows by relief and slope, pick flat / bumpy / green / sloped; OSM greens), region position sampling in `simulate.py`, `scripts/simulate_regions.py` | AI (requested change to the sampling plan; I approved the four regions from a preview) | Implemented it, previewed the regions on the DTM and orthophoto, flagged that "sloped" is only 3.5 deg and near the clubhouse |
-| (regfig) | Ran the region generation, `scripts/plot_regions.py` and `figures/study_regions.pdf`, status report update | AI | Ran it, wrote the figure script, reported coverage |
+| 9de01fe | Ran the region generation, `scripts/plot_regions.py` and `figures/study_regions.pdf`, status report update | AI | Ran it, wrote the figure script, reported coverage |
 
 Skipped: checkpoint 7 (Open3D validation), dropped in the revised plan; noted as future work.
