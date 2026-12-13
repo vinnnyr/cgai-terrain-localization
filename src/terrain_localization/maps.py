@@ -28,6 +28,9 @@ from terrain_localization.terrain import Terrain
 
 REGIONS_DIR = Path("data/processed/regions")
 REGION_NAMES = ("flat", "bumpy", "green", "sloped")
+# Metres kept around a region: mapping points farther out are dropped at load, and
+# the grid extends this far past the region edge.
+MAP_MARGIN = 2.0
 
 
 class HeightMap(Protocol):
@@ -70,14 +73,22 @@ def scan_to_world(s: dict, poses: np.ndarray, robot: Husky) -> tuple[np.ndarray,
     return np.concatenate(pts), np.concatenate(idx)
 
 
-def load_region(name: str, directory: Path = REGIONS_DIR) -> RegionData:
+def load_region(name: str, directory: Path = REGIONS_DIR, margin: float = MAP_MARGIN) -> RegionData:
+    """Mapping points of a region, built with the noisy poses; points more than
+    `margin` metres outside the region are dropped (about 12% of them: long-range
+    returns from positions near the edge)."""
     s = dict(np.load(directory / f"{name}_mapping.npz"))
     params = json.loads(str(s["params_json"]))
     robot = Husky(**params["husky"])
+    region = Region(**params["region"])
     pts, idx = scan_to_world(s, s["poses_noisy"], robot)
+    lo_x, lo_y = region.x0 - margin, region.y0 - margin
+    hi_x, hi_y = region.x0 + region.size + margin, region.y0 + region.size + margin
+    keep = (pts[:, 0] >= lo_x) & (pts[:, 0] < hi_x) & (pts[:, 1] >= lo_y) & (pts[:, 1] < hi_y)
+    pts, idx = pts[keep], idx[keep]
     return RegionData(
         name,
-        Region(**params["region"]),
+        region,
         pts,
         s["positions"],
         s["position_index"][idx],
@@ -98,7 +109,9 @@ class GridMap:
     interpolant as the ground truth, so the comparison is grid vs. grid.
     """
 
-    def __init__(self, points: np.ndarray, region: Region, cell: float = 0.25, margin: float = 2.0):
+    def __init__(
+        self, points: np.ndarray, region: Region, cell: float = 0.25, margin: float = MAP_MARGIN
+    ):
         self.cell, self.region = cell, region
         left, top = region.x0 - margin, region.y0 + region.size + margin
         n = int(round((region.size + 2 * margin) / cell))

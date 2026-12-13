@@ -11,8 +11,8 @@ on the region's fixed 0.25 m grid of open ground, binned by points per cell.
 Maps whose fit raises NotImplementedError (the neural field, until written) are
 skipped with a note. Maps with cache=True are pickled to data/processed/e1/cache/
 after fitting and reloaded on the next run; the cache file name includes a hash of
-the map's parameters, so changing one refits. The neural field is fitted with
-torch.manual_seed(0), and its parameters are recorded in results.json.
+the map's parameters and its input points, so changing either refits. The neural
+field is fitted with torch.manual_seed(0); its parameters go in results.json.
 
 Outputs:
     data/processed/e1/results.json
@@ -82,7 +82,10 @@ METRICS = [
 
 def build(name, d, pts, spacing, refit):
     builder, cache = MAPS[name]
-    key = hashlib.sha1(json.dumps(map_params(name, d)).encode()).hexdigest()[:8]
+    # Key: the map's parameters and a fingerprint of its input points, so a changed
+    # parameter or changed data (e.g. a different crop) refits.
+    data = [len(pts), *np.round(pts.sum(axis=0), 3).tolist()]
+    key = hashlib.sha1(json.dumps([map_params(name, d), data]).encode()).hexdigest()[:8]
     path = CACHE / f"{d.name}_{spacing:g}m_{name}_{key}.pkl"
     if cache and path.exists() and not refit:
         return pickle.loads(path.read_bytes()), True
