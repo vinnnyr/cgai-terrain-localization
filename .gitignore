@@ -18,6 +18,8 @@ __marimo__/
 # Data (large / not redistributable)
 data/raw/*
 !data/raw/.gitkeep
+data/derived/
+data/derived/
 
 # LaTeX
 paper/build/

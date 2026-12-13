@@ -7,9 +7,15 @@ authors = [
 ]
 requires-python = ">=3.12"
 dependencies = [
+    "httpx>=0.29.0",
+    "laspy>=2.7.0",
+    "lazrs>=0.9.0",
     "marimo>=0.26.1",
     "matplotlib>=3.11.2",
     "numpy>=2.5.5",
+    "rasterio>=1.5.2",
+    "scipy>=1.18.1",
+    "shapely>=2.2.0",
 ]
 
 [build-system]
