@@ -26,5 +26,6 @@ assistant's contribution.
 | d94b05a | E1 script: neural fit cache keyed by a hash of the field's parameters, `torch.manual_seed(0)` per fit, parameters in results.json; reran the sweep, regenerated figures | n/a (supporting code) | Implemented and ran it |
 | 78fa33d | Drop mapping points more than 2 m outside the region, at load (`MAP_MARGIN`, shared with `GridMap`); fit cache key also fingerprints the input points; sweep rerun | n/a (data loading; my decision to crop) | Implemented it in `load_region` rather than in my `fit`, so both maps see the same points; checked the grid results were unchanged |
 | ac73641 | `scripts/e1_memory.py`, `figures/e1_memory.pdf`: error vs. memory (grid cell 1 / 0.5 / 0.25 / 0.125 m, network width 16 / 32 / 64 / 128, float32 values counted) at 10 m spacing | n/a (evaluation; my request for the figure) | Designed the memory count, implemented and ran it |
+| 56d9721 | Status report: E1 section in `docs/lidar_simulator_status.md` (setup, results tables, memory sweep, open decision) | n/a | Wrote the report |
 
 Skipped: checkpoint 7 (Open3D validation), dropped in the revised plan; noted as future work.
