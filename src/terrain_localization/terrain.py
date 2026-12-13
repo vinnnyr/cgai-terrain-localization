@@ -106,6 +106,29 @@ class Terrain:
         """h(x, y) by bicubic cubic convolution. Any shape; x, y broadcast. NaN if invalid."""
         return self._stencil(x, y, dv=False, du=False)
 
+    def slope_stats(self, mask: np.ndarray, chunk: int = 1_000_000) -> dict[str, float]:
+        """|grad h| at the cell centres in `mask`: max (= L), p99, p99.9, NaN fraction.
+
+        Also returns where the max is (x, y), so it can be looked up on the map.
+        Cell centres only: between centres the interpolant can be slightly steeper.
+        """
+        r, c = np.nonzero(mask)
+        slope = np.empty(len(r))
+        for k in range(0, len(r), chunk):
+            gx, gy = self.gradient(*self.cell_centre(r[k : k + chunk], c[k : k + chunk]))
+            slope[k : k + chunk] = np.hypot(gx, gy)
+        i = np.nanargmax(slope)
+        x, y = self.cell_centre(r[i], c[i])
+        return {
+            "n": len(r),
+            "nan_frac": float(np.isnan(slope).mean()),
+            "max": float(slope[i]),
+            "p99": float(np.nanpercentile(slope, 99)),
+            "p99.9": float(np.nanpercentile(slope, 99.9)),
+            "argmax_x": float(x),
+            "argmax_y": float(y),
+        }
+
     def gradient(self, x: np.ndarray, y: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """(dh/dx, dh/dy) in world units (m/m), same interpolant as `height`.
 
