@@ -148,7 +148,9 @@ def run_map(m, poses, scans, off, rp):
     obs, floor0, res = [], [], [[] for _ in LEVELS]
     for i, (p6, pts) in enumerate(zip(poses, scans, strict=True)):
         true4 = pose4(p6)
+        t0 = time.perf_counter()
         _, info0 = register(pts, (p6[3], p6[4]), true4.copy(), m)
+        t_obs = time.perf_counter() - t0
         w, v = np.linalg.eigh(np.asarray(info0["JtJ"], float))
         vmin = v[:, 0]
         obs.append(
@@ -156,6 +158,8 @@ def run_map(m, poses, scans, off, rp):
                 "lambda": w.tolist(),
                 "v_min": vmin.tolist(),
                 "rp_noise_deg": np.degrees(rp[i]).tolist(),
+                "seconds": t_obs,
+                "iterations": int(info0["iterations"]),
             }
         )
         # Accuracy floor without roll/pitch noise: smallest level, true roll and pitch.
@@ -188,7 +192,7 @@ def run_map(m, poses, scans, off, rp):
     return {
         "observability": obs,
         "floor": {
-            "rp_sigma_0": _floor(floor0),
+            "rp_sigma_0": _floor(floor0) | _timing(floor0),
             "rp_sigma": _floor(res[0]),
             "trials_rp_sigma_0": floor0,
         },
@@ -197,10 +201,24 @@ def run_map(m, poses, scans, off, rp):
                 "offset_m": dist,
                 "offset_yaw_deg": yd,
                 "success_rate": float(np.mean([t["success"] for t in r])),
+                **_timing(r),
                 "trials": r,
             }
             for (dist, yd), r in zip(LEVELS, res, strict=True)
         ],
+    }
+
+
+def _timing(trials):
+    """Time and iterations per registration over a set of trials."""
+    sec = np.array([t["seconds"] for t in trials])
+    it = np.array([t["iterations"] for t in trials])
+    return {
+        "seconds_total": float(sec.sum()),
+        "seconds_median": float(np.median(sec)),
+        "seconds_p95": float(np.percentile(sec, 95)),
+        "iterations_median": float(np.median(it)),
+        "iterations_max": int(it.max()),
     }
 
 
@@ -379,7 +397,8 @@ def main() -> None:
                 except NotImplementedError:
                     print("register is not implemented yet: nothing to run")
                     return
-                r["seconds"] = time.perf_counter() - t0
+                r["seconds"] = time.perf_counter() - t0  # whole combination, incl. extra runs
+                r["timing"] = _timing([t for lv in r["levels"] for t in lv["trials"]])
                 r["map_cached"] = cached
                 results[reg]["maps"][f"{name}_{spacing:g}m"] = r
                 rates = " ".join(f"{lv['success_rate']:4.0%}" for lv in r["levels"])
@@ -389,7 +408,9 @@ def main() -> None:
                     f"floor (median, smallest level) rp 0: {100 * f0['median_t_err']:.1f} cm "
                     f"{f0['median_yaw_err_deg']:.2f} deg, rp {args.rp_sigma:g} deg: "
                     f"{100 * f1['median_t_err']:.1f} cm {f1['median_yaw_err_deg']:.2f} deg  "
-                    f"({r['seconds']:.1f} s)"
+                    f"({r['seconds']:.1f} s; per registration median "
+                    f"{1e3 * r['timing']['seconds_median']:.0f} ms, "
+                    f"{r['timing']['iterations_median']:.0f} iterations)"
                 )
     total = time.perf_counter() - t_start
     meta = {
