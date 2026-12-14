@@ -53,6 +53,7 @@ from terrain_localization.frames import rotation
 from terrain_localization.husky import Husky
 from terrain_localization.maps import REGION_NAMES, REGIONS_DIR, load_region
 from terrain_localization.register import register
+from terrain_localization.terrain import Terrain
 
 OUT = Path("data/processed/e2")
 FIG = Path("figures")
@@ -68,6 +69,7 @@ SEED = 0
 COLORS = {"grid": "#257de0", "neural": "#f47230"}  # same as E1
 STYLE = {5.0: ("-", "o"), 20.0: ("--", "s")}  # spacing -> line style, marker
 TEXT2 = "#666666"
+TRUTH_COLOR = "#555555"  # reference (ground-truth DTM), not a map series
 assert set(MAP_NAMES) <= set(E1_MAPS)
 
 
@@ -230,6 +232,75 @@ def _floor(trials):
     }
 
 
+def add_truth_observability(results: dict, meta: dict) -> None:
+    """Smallest JtJ eigenvalue at the true pose with the ground-truth Terrain (the DTM's
+    bicubic interpolant) as the map: same scans and subsample as the run in `meta`, true
+    roll and pitch, started at the true pose. Stored per region as truth_observability."""
+    terrain = Terrain.from_geotiff()
+    for reg, rr in results.items():
+        _, poses, scans = load_scans(reg, meta["points"], rr["n_scans"], meta["max_range"])
+        assert [len(p) for p in scans] == rr["points"], f"{reg}: scans differ from the run"
+        obs = []
+        for p6, pts in zip(poses, scans, strict=True):
+            _, info = register(pts, (p6[3], p6[4]), pose4(p6), terrain)
+            w, v = np.linalg.eigh(np.asarray(info["JtJ"], float))
+            obs.append({"lambda": w.tolist(), "v_min": v[:, 0].tolist()})
+        rr["truth_observability"] = obs
+    print("median smallest eigenvalue of JtJ at the true pose:")
+    for reg, rr in results.items():
+        cols = [
+            f"{k} {np.median([o['lambda'][0] for o in r['observability']]):6.2f}"
+            for k, r in rr["maps"].items()
+        ]
+        lam_t = np.median([o["lambda"][0] for o in rr["truth_observability"]])
+        print(f"  {reg:7s} " + "  ".join(cols) + f"  true terrain {lam_t:6.2f}")
+
+
+def _stats(trials):
+    t = np.array([x["t_err"] for x in trials])
+    y = np.array([x["yaw_err_deg"] for x in trials])
+    return {
+        "t_err_median_m": float(np.median(t)),
+        "t_err_p90_m": float(np.percentile(t, 90)),
+        "yaw_err_median_deg": float(np.median(y)),
+        "yaw_err_p90_deg": float(np.percentile(y, 90)),
+        "n": len(trials),
+    }
+
+
+def write_absolute(results: dict) -> None:
+    """Final error against the TRUE pose: smallest and largest offset level (roll/pitch
+    noise as in the run), and the smallest level without roll/pitch noise (accuracy
+    floor, rp sigma 0). Median and 90th percentile; data/processed/e2/absolute.json."""
+    table = {}
+    hdr = ("region", "map", "case", "t med", "t p90", "yaw med", "yaw p90")
+    print("{:7s} {:11s} {:16s} {:>7s} {:>7s} {:>8s} {:>8s}".format(*hdr))
+    for reg, rr in results.items():
+        table[reg] = {}
+        for k, r in rr["maps"].items():
+            rows = {
+                "floor_rp_sigma_0": _stats(r["floor"]["trials_rp_sigma_0"]),
+                "smallest_level": _stats(r["levels"][0]["trials"]),
+                "largest_level": _stats(r["levels"][-1]["trials"]),
+            }
+            table[reg][k] = rows
+            for case, st in rows.items():
+                print(
+                    f"{reg:7s} {k:11s} {case:16s} {100 * st['t_err_median_m']:5.1f}cm "
+                    f"{100 * st['t_err_p90_m']:5.1f}cm {st['yaw_err_median_deg']:7.2f}° "
+                    f"{st['yaw_err_p90_deg']:7.2f}°"
+                )
+    OUT.mkdir(parents=True, exist_ok=True)
+    note = (
+        "final error vs. the true pose. floor_rp_sigma_0: smallest offset level, true roll "
+        "and pitch. smallest_level / largest_level: roll/pitch noise as in the run "
+        "(results.json meta rp_sigma_deg); smallest_level is the accuracy floor with noise."
+    )
+    doc = {"note": note, "regions": table}
+    (OUT / "absolute.json").write_text(json.dumps(doc, indent=1))
+    print(f"wrote {OUT / 'absolute.json'}")
+
+
 # --- Figures ---------------------------------------------------------------------------
 
 
@@ -301,7 +372,7 @@ def plot_observability(results: dict, path: Path) -> None:
                 lw=0,
             )
             top.plot([c - 0.25, c + 0.25], [np.median(lam)] * 2, color="#333333", lw=1.2)
-            labels.append(f"{name}\n{s:g}")
+            labels.append(f"{name} {s:g}")
             fails = [t for lv in r["levels"] for t in lv["trials"] if not t["success"]]
             if fails:
                 tot = np.array([np.linalg.norm(t["deviation"]) for t in fails])
@@ -316,8 +387,23 @@ def plot_observability(results: dict, path: Path) -> None:
                     lw=0,
                     label=f"{name}, {s:g} m",
                 )
+        truth = results[reg].get("truth_observability")
+        if truth:
+            c = len(labels)
+            lam = np.array([o["lambda"][0] for o in truth])
+            top.scatter(
+                c + rng.uniform(-0.15, 0.15, lam.size),
+                lam,
+                s=10,
+                marker="D",
+                color=TRUTH_COLOR,
+                alpha=0.7,
+                lw=0,
+            )
+            top.plot([c - 0.25, c + 0.25], [np.median(lam)] * 2, color="#333333", lw=1.2)
+            labels.append("true terrain")
         top.set_yscale("log")
-        top.set_xticks(range(len(labels)), labels)
+        top.set_xticks(range(len(labels)), labels, rotation=35, ha="right", rotation_mode="anchor")
         top.set_title(reg, fontsize=9)
         top.set_xlabel("map, spacing (m)", fontsize=7)
         # log-log: failures span 0.1 m to several m; |e . v| below FLOOR drawn at FLOOR
@@ -341,7 +427,7 @@ def plot_observability(results: dict, path: Path) -> None:
     axes[1, 0].set_ylabel("|d · v_min|", fontsize=8)
     _style(axes)
     for ax in axes[0]:
-        ax.tick_params(axis="x", labelsize=6)
+        ax.tick_params(axis="x", labelsize=5.5)
     # Fixed order, whatever runs had failures.
     h = [
         plt.Line2D([], [], ls="", marker=STYLE[sp][1], ms=4, color=COLORS[n], alpha=0.7)
@@ -366,6 +452,11 @@ def main() -> None:
     ap.add_argument("--regions", nargs="+", default=list(REGION_NAMES))
     ap.add_argument("--plot-only", action="store_true", help="redraw the figures from results.json")
     ap.add_argument(
+        "--post",
+        action="store_true",
+        help="from results.json: add the true-terrain eigenvalues, write absolute.json, redraw",
+    )
+    ap.add_argument(
         "--rp-sigma", type=float, default=float(np.degrees(RP_SIGMA)), help="roll/pitch noise, deg"
     )
     ap.add_argument(
@@ -376,8 +467,13 @@ def main() -> None:
     )
     args = ap.parse_args()
 
-    if args.plot_only:
-        results = json.loads((OUT / "results.json").read_text())["regions"]
+    if args.plot_only or args.post:
+        doc = json.loads((OUT / "results.json").read_text())
+        results = doc["regions"]
+        if args.post:
+            add_truth_observability(results, doc["meta"])
+            (OUT / "results.json").write_text(json.dumps(doc, indent=1))
+            write_absolute(results)
         plot_registration(results, FIG / "e2_registration")
         plot_observability(results, FIG / "e2_observability")
         return
@@ -424,6 +520,8 @@ def main() -> None:
         "seed": SEED,
         "seconds": total,
     }
+    add_truth_observability(results, meta)
+    write_absolute(results)
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / "results.json").write_text(json.dumps({"meta": meta, "regions": results}, indent=1))
     FIG.mkdir(exist_ok=True)
