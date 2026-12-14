@@ -1,6 +1,7 @@
-# LiDAR simulator status
+# Project status: LiDAR simulator and E1
 
-As of 2026-12-13, 13:00 ET. Branch `lidar-sampling`. Paper due 2026-12-14, 11:59 pm ET.
+As of 2026-12-13, evening ET. Simulator on `main` (PR #7); E1 on branch `e1-map-quality`.
+Paper due 2026-12-14, 11:59 pm ET.
 Shared copy: https://claude.ai/artifact/RFVerDCTURx6PDv6iefYfy
 
 ## Summary
@@ -79,6 +80,69 @@ is 4.3 deg), and sits near the clubhouse; "green" is 93% inside the mask.
 | Sampling | Poses | 30 positions x 8 headings per set, seeds 1 and 2, sets >= 2 m apart | spec |
 | Marcher | Step | f / sqrt(1 + L^2), L per 8 m tile (dilated 1 tile, x1.1), step <= 8 m, >= 1 cm | ours |
 | Marcher | Bisection tolerance | 1 mm | spec |
+
+## E1: map quality, grid vs. neural height field
+
+Status: done (branch `e1-map-quality`). Figures: `figures/e1_spacing.pdf` (primary),
+`figures/e1_density.pdf`, `figures/e1_memory.pdf`. Numbers: `data/processed/e1/results.json`,
+`data/processed/e1/memory.json`.
+
+| Step | Status | Core logic | Commit |
+|---|---|---|---|
+| Harness: region loading (noisy poses), grid baseline, evaluation vs. DTM | Done | AI | 543a37c |
+| Spacing sweep (5 / 10 / 20 m), error binned by points per cell | Done | AI | d989ff2 |
+| Neural field interface tests (6) | Done | AI (tests) | 7a9c2fe |
+| SIREN neural height field: model, loss, fit, height, gradient | Done | Me | 2f0ad26 |
+| Seeded fits, cache keyed by parameters and data | Done | AI | d94b05a |
+| Drop mapping points > 2 m outside the region | Done | AI (my decision) | 78fa33d |
+| Error vs. memory sweep and figure | Done | AI | ac73641 |
+
+**Setup.** Each map is built from the mapping points (noisy poses) of one region,
+cropped to the region plus 2 m (about 8% of points dropped, all long-range returns).
+Mapping spacing 5 m uses every mapping position, 10 m every 2nd in x and y, 20 m every
+4th; both maps get the same subset. Error is measured against the DTM's bicubic
+interpolant on the region's 0.25 m grid of open ground: height RMSE and mean slope-angle
+error.
+
+- Grid: mean height per 0.25 m cell, empty cells filled by linear (Delaunay), then
+  nearest-neighbour interpolation; bicubic queries. Fits in 0.6 s.
+- Neural: SIREN (adapted from assignment 2b, residual hidden sine layers), w0 = 15,
+  64 wide x 2 hidden layers, MSE on standardised heights, Adam (lr 1e-3, cosine
+  schedule), 3000 steps of 8192 random points, `torch.manual_seed(0)`. Fits in ~9 s on
+  CPU. Inputs are region-local and scaled to [-1, 1]; gradients by autograd.
+
+**Results** (grid / neural):
+
+| Region | Height RMSE (cm), 5 m | 10 m | 20 m | Slope error (deg), 5 m | 10 m | 20 m |
+|---|---|---|---|---|---|---|
+| flat | 1.10 / 0.97 | 2.10 / 1.24 | 2.90 / 3.06 | 0.85 / 0.57 | 1.90 / 0.58 | 1.63 / 0.78 |
+| bumpy | 1.13 / 1.22 | 2.45 / 1.56 | 4.84 / 3.59 | 0.95 / 0.85 | 2.17 / 0.88 | 2.43 / 1.18 |
+| green | 1.08 / 1.25 | 2.00 / 1.46 | 3.26 / 3.25 | 0.84 / 0.72 | 1.79 / 0.73 | 1.77 / 0.98 |
+| sloped | 1.02 / 0.97 | 2.23 / 1.77 | 4.47 / 5.70 | 0.85 / 0.55 | 1.80 / 0.59 | 1.72 / 0.98 |
+
+- Slope: the neural field is better in every case, by 2-3x at 10 m spacing. Its slope
+  error barely grows with spacing; the grid's jumps from 5 m to 10 m.
+- Height: about equal at 5 m, neural better at 10 m, mixed at 20 m. Sloped at 20 m is
+  the one clear neural loss (5.7 vs 4.5 cm); cropping the far points did not change it.
+- Memory (10 m spacing, float32 values stored): the 64-wide network is 33.5 KiB vs
+  256 KiB for the 0.25 m grid (7.6x smaller), with lower error. Across sizes (grid cells
+  1 / 0.5 / 0.25 / 0.125 m, 16-1024 KiB; widths 16 / 32 / 64 / 128, 2.4-131 KiB) the
+  network's error is lower or equal at equal memory, except the smallest sizes, where
+  the 1 m grid's height error is slightly lower.
+- At 10 m spacing the grid gets more accurate with coarser cells: the 1 m grid has
+  1.4-1.9 cm height RMSE and 0.7-1.1 deg slope error, vs 2.0-2.5 cm and 1.8-2.2 deg at
+  0.25 m. Larger cells average more points and leave fewer empty. The 0.125 m grid's
+  slope error reaches 8-10 deg.
+- Error is binned by mapping points per 0.25 m cell, not distance to the nearest mapping
+  position: the OS1-32's lowest beam reaches the ground 1.8 m out, so ground next to a
+  robot is the least observed and distance inverts the trend. The density figure hides
+  bins with < 100 evaluation points (the ">200" bin is a few steep bank cells).
+
+**Open decision.** The spacing comparison uses the 0.25 m grid (the DTM's resolution),
+which is not the grid's best cell size at 10 and 20 m spacing. Keep it, or compare
+against the best cell size per spacing.
+
+**Next.** E2: scan-to-map registration (residual and pose optimisation are mine to write).
 
 ## Limitations and future work
 
