@@ -33,5 +33,7 @@ assistant's contribution.
 | 6157b91 | E2: `register()`: residual z_w - h_map(x_w, y_w), analytic Jacobian from the map gradient, scipy `least_squares` (trf); info with iterations, cost, converged, JtJ | Me | Reviewed it (header wrongly credited the AI, now corrected; `iterations` held `nfev`; optimizer is trust-region rather than plain Gauss-Newton); at my request raised `max_nfev` from 100 to 500 and switched `iterations` to `res.njev` |
 | 5ce7ed2 | E2 harness: timing per trial, offset level and (region, map, spacing) combination | n/a (evaluation; my request) | Implemented it |
 | f36e87a | E2 figures from the full run (`e2_registration`, `e2_observability`; 525 s) | n/a | Ran the harness (also at `max_nfev` 100 for comparison: the higher cap removed 23 of 179 grid failures), checked the figures |
+| 7e84b86 | E2 final checks: smallest JtJ eigenvalue at the true pose with the ground-truth Terrain as the map; error vs. the true pose (median, p90) at the smallest and largest offset levels and the rp-sigma-0 floor, `data/processed/e2/absolute.json` | n/a (evaluation; my request) | Implemented it as a post-processing step on the existing results (same scans and subsample, asserted; the rest of results.json checked unchanged); my `register` computes JtJ |
+| 4b4225b | `e2_observability` figure with the "true terrain" column | n/a | Regenerated the figure, angled the labels |
 
 Skipped: checkpoint 7 (Open3D validation), dropped in the revised plan; noted as future work.
