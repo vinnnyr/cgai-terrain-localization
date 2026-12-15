@@ -11,74 +11,16 @@
 
 \maketitle
 
-\section{Introduction}
-\label{sec:intro}
-% Accuracy of what the intro claims
-%
-%   - Fankhauser et al. The paper builds a mapping method for robots whose localization is uncertain, using a robot-centric elevation map and propagating pose uncertainty into
-%     the cells. It isn't a method for localizing against the map. "Introduces a grid based elevation map to localize a robot off of" gets this wrong, and a reviewer who knows
-%     the paper will catch it. Describe it as the standard grid elevation map representation, and leave localization out of it.
-%   - "Cheaper to compute signed distance field": neither iSDF nor LocNDF argues that. Their selling points are being continuous and differentiable (smooth gradients for
-%     registration), compact in memory, and able to fill in gaps. Your own commented note, that slopes taken from discrete cells are weaker for localization, makes the stronger
-%   - "Registration onto the topology map relates the map's gradients" is vague. Say what the registration actually does, e.g. it minimizes the residual between scan points and
-%     h(x,y), and that's why gradient quality matters.
-%   - "Topology" should be "topography" (twice). Topology means something else.
-%   - Contributions: there are three, but they're spread through a run-on paragraph. A short itemized list would make them clearer. Also, "controlled comparison of registration
-%     quality" needs a metric before Results is written. What counts as quality: final pose error, basin of convergence, success rate?
-Outdoor localization is an important component of the application of robotics within industries such as mining, agriculture, surveying, and autonomous vehicles.
-For applications such as autonomous mowing, agriculture, construction, and mining, a robot may run across the same mapped ground every day.
-Although RTK-GNSS is becoming more cost-effective and accessible in these industries, problems such as jamming, multipath, and electromagnetic interference can be common, especially around buildings or tree cover.
-As a source of localization sensor fusion, or backup to an RTK-GNSS system, other sensors such as LiDAR or a depth camera can be used to localize the robot.
-A terrain map can be built once over the first run, and used to localize the rover for future runs.
-
-In sparse, featureless environments, such as open-turf golf fairways, traditional visual odometry, LiDAR odometry, or visual / LiDAR SLAM techniques may suffer, yet mapping against the local topography may be unique enough to localize against.
-Registration onto the topographic map relates the map's gradients, so the map representation plays a role in the overall quality of the localization solution.
-% Grid elevation maps (Fankhauser) versus neural height fields (iSDF, NEMo, LocNDF).
-% Talk about how (maybe later in paper) that slope is from discrete cells, so is weaker when localizing off of that
-Fankhauser et al. introduce a grid-based elevation map to localize a robot off of, that accounts for a grid cell's height and related uncertainties by way of a 1-D Kalman filter \cite{Fankhauser}.
-Other works such as iSDF and LocNDF \cite{ortiz2022isdfrealtimeneuralsigned,LocNDF} apply a popular technique in computer graphics and rendering, signed distance fields, or neural distance fields to robotics problems in collision checking, path planning, and localization.
-These works explore alternatives to grid-based methods in favor of a cheaper-to-compute signed distance field.
-% One sentence on why a 2.5D height map rather than 3D voxels (Voxblox).
-
-In this paper, we explore the outdoor robot localization problem and the utility of signed distance field representations in localizing an outdoor robot on a golf course.
-We first describe a simulator that takes ground truth data taken from a drone, and uses ray marching to simulate a Husky robot with a sparse LiDAR. Secondly, we perform a controlled comparison of registration quality on a neural-field-based height map vs.\ a traditional grid-based representation.
-Additionally, we analyze what sorts of terrain are easier to localize off of.
-
 \input{sections/problem}
 
 \input{sections/method}
 
-% 1. I got the LiDAR Dataset from Midnight Sons
-% 2. DTM v.s. vegetation masking for "playable area"
-% 3. LiDAR SCAN sampling techinqiue
-% 	1. Cubic upsampling from DTM grid
-%
-% 	  1. What h(x, y) is for: why the simulator needs a continuous surface, not the grid.
-% 	  If we perform lidar sampling on a grid, we will get artifact-laden outputs and no where near real lidar scans. it is needed to upsample the relatively coarse grid we are using as ground truth to be smooth.
-% 	  2. How world (x, y) maps to grid coordinates, including the two traps (half-cell offset; rows grow southward → minus sign on ∂h/∂y).
-% 		the geotiff starts at a corner, so we have to account for grid starting at center (i likely wont write about this too mcuh, but might do equations here)
-% 	  3. Which interpolant you used and the three properties that made you pick it, with the citation.
-% 	  Cubic Convolution (keys 1981) over Bilinear or global Spline:
-% 		interpolator (actually passes through given points)
-% 	  	graidants cont
-% 		memory efficient (local4x4 grid)
-% 	  4. What happens near nodata, and why.
-% 		some gradients that have the points with nodata will not exist, we refuse to make up data. (i likely wont write aboiut this too much)
-% 	  5. How you tested it.
-% 		checked against planar functions, verified speed (i wont write about this too much here)
 \input{sections/results}
-% 1. we should compare the parameter efficiency of all the pointclouds v.s. the NDF MLP v.s. the interpolated method
+
 \input{sections/conclusion}
 
-% Future work:
-% 1. localziation noise when mapping
-% 2. lidar noise
-% 3. can we bootstrap the map with "ground truth"
-% ntegrating the map likelihood into a particle filter fusing odometry, IMU and GNSS over continuous trajectories, following LocNDF's Monte Carlo localization.
-%
-
 \section*{AI Use Disclosure}
-While this project was done as an individual, generative artificial intelligence (Claude, via Claude Code, Opus 5.5) was used to assist in debugging code, generate scaffolding, project planning, and brainstorming ideas related to this work.
+This was an individual project. Generative artificial intelligence (Claude Opus 5.5, via Claude Code) was used to assist in debugging code, generating scaffolding, planning the project, and brainstorming ideas related to this work.
 \printbibliography
 
 \end{document}

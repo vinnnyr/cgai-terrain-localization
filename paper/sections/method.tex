@@ -1,2 +1,21 @@
 \section{Method}
 \label{sec:method}
+
+% 1. I got the LiDAR Dataset from Midnight Sons
+% 2. DTM v.s. vegetation masking for "playable area"
+% 3. LiDAR SCAN sampling techinqiue
+% 	1. Cubic upsampling from DTM grid
+%
+% 	  1. What h(x, y) is for: why the simulator needs a continuous surface, not the grid.
+% 	  If we perform lidar sampling on a grid, we will get artifact-laden outputs and no where near real lidar scans. it is needed to upsample the relatively coarse grid we are using as ground truth to be smooth.
+% 	  2. How world (x, y) maps to grid coordinates, including the two traps (half-cell offset; rows grow southward → minus sign on ∂h/∂y).
+% 		the geotiff starts at a corner, so we have to account for grid starting at center (i likely wont write about this too mcuh, but might do equations here)
+% 	  3. Which interpolant you used and the three properties that made you pick it, with the citation.
+% 	  Cubic Convolution (keys 1981) over Bilinear or global Spline:
+% 		interpolator (actually passes through given points)
+% 	  	graidants cont
+% 		memory efficient (local4x4 grid)
+% 	  4. What happens near nodata, and why.
+% 		some gradients that have the points with nodata will not exist, we refuse to make up data. (i likely wont write aboiut this too much)
+% 	  5. How you tested it.
+% 		checked against planar functions, verified speed (i wont write about this too much here)

@@ -1,2 +1,44 @@
 \section{Problem}
 \label{sec:problem}
+\subsection{Motivation}
+Outdoor localization is a core capability for robots in mining, agriculture, construction, and surveying, where a robot often drives over the same mapped ground every day. Autonomous mowing of golf courses is one such application.
+Although RTK-GNSS is becoming more cost-effective and accessible in these industries, signal obstruction, multipath, and interference remain common failure modes, especially near buildings or under tree cover \cite{gnss}.
+
+As an additional input to sensor fusion, or as a backup to RTK-GNSS, other sensors such as LiDAR or a depth camera can be used to localize the robot.
+A terrain map can be built once over the first run, and used to localize the robot on subsequent runs.
+
+In sparse, featureless environments such as open-turf golf fairways, visual and LiDAR odometry and SLAM can degrade: there are few distinctive visual features, and the nearly planar geometry leaves the pose poorly constrained \cite{tuna2025informedconstrainedalignedfield}.
+% TODO: cite the visual-odometry half (few visual features); tuna2025 only covers LiDAR degeneracy
+The local topography, however, may still be distinctive enough to localize against.
+
+\subsection{Related Work}
+Fankhauser et al. introduce a grid-based robot-centric elevation map that accounts for a grid cell's height and related uncertainties by way of a 1-D Kalman filter \cite{Fankhauser}.
+Bhandari et al. apply a similar probabilistic height grid to terrain mapping for mining shovels \cite{bhandari2024probabilisticheightgridterrain}, yet these representations maintain discrete cells for height, and so slope estimation is subject to discretization artifacts.
+
+Signed distance fields, a common representation in computer graphics, have been adopted in robotics for collision checking, planning, and localization. Voxblox \cite{voxblox} builds
+them incrementally on a voxel grid, while iSDF and LocNDF \cite{ortiz2022isdfrealtimeneuralsigned,LocNDF} represent them with a neural network, yielding a continuous, differentiable
+field that is compact in memory and fills gaps in the observations. We adopt the neural representation but, because open turf has no overhangs, use a 2.5D height field $h(x,y)$, represented by a small
+multilayer perceptron (MLP), rather than a 3D distance field, since its memory scales with area rather than volume.
+
+\subsection{Problem Statement}
+Given a terrain map $h(x,y)$ and a LiDAR scan $\{\mathbf{p}_i\}$ in the robot frame, find the 4-DoF pose $(\tx, \ty, \tz, \psi)$, with roll and pitch fixed from the IMU, that solves
+\begin{equation}
+  \min_{\tx,\,\ty,\,\tz,\,\psi} \; \sum_i \rho\big(z_i' - h(x_i', y_i')\big),
+  \label{eq:registration}
+\end{equation}
+where $T(\tx, \ty, \tz, \psi)$ is the rigid transform built from the pose and the IMU roll and pitch, $\mathbf{p}_i' = (x_i', y_i', z_i') = T(\tx, \ty, \tz, \psi)\,\mathbf{p}_i$ is the scan point transformed into the map frame, and $\rho(r) = r^2$ is the least-squares loss.
+
+Minimizing \cref{eq:registration} with a gradient-based optimizer means that localization accuracy depends directly on how well the map represents $\nabla h$.
+
+We ask: does a neural $h$ give better registration than a grid-based one, and on which terrain?
+
+\subsection{Contributions}
+In this paper, we study terrain-relative localization of an outdoor robot on a golf course using a neural height field.
+Our contributions are:
+\begin{itemize}
+  % TODO: confirm "drone" matches how the Midnight Sons data was collected (drone survey vs. aerial LiDAR)
+  \item a simulator that uses ray marching to simulate a sparse LiDAR on a Husky robot over ground-truth terrain collected by a drone;
+  \item a controlled comparison of registration on a neural height field versus a traditional grid-based height map;
+  % TODO: name the registration metric here (final pose error, basin of convergence, or success rate)
+  \item an analysis of which kinds of terrain are easiest to localize against.
+\end{itemize}
