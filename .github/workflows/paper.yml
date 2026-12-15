@@ -4,6 +4,10 @@ on:
   push:
   pull_request:
 
+permissions:
+  contents: read
+  pull-requests: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -18,6 +22,7 @@ jobs:
           latexmk_use_lualatex: false
 
       - name: Upload PDF
+        id: upload
         uses: actions/upload-artifact@v7
         with:
           name: paper-pdf
@@ -32,4 +37,25 @@ jobs:
           if [ "$pages" -gt 4 ]; then
             echo "::warning file=paper/main.tex::PDF is ${pages} pages (limit is 4)"
             echo ":warning: Over the 4-page limit." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Comment PDF link on PR
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+          URL: ${{ steps.upload.outputs.artifact-url }}
+        run: |
+          pages=$(pdfinfo paper/build/main.pdf | awk '/^Pages:/ {print $2}')
+          body="<!-- paper-pdf -->
+          **Paper PDF** for \`${SHA:0:7}\`: [download (${pages} pages)](${URL})
+          _Artifact is a zip containing main.pdf; requires repo access._"
+          body=$(printf '%s\n' "$body" | sed 's/^ *//')
+          id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --paginate \
+            --jq '[.[] | select(.body | startswith("<!-- paper-pdf -->"))][0].id // empty')
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -f body="$body"
+          else
+            gh pr comment "$PR" --body "$body"
           fi

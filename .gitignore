@@ -21,6 +21,8 @@ data/raw/*
 data/derived/
 data/processed/
 
+paper/sources/
+
 # LaTeX
 paper/build/
 *.aux
@@ -42,3 +44,4 @@ Thumbs.db
 *.swp
 .vscode/
 .idea/
+

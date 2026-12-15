@@ -1,2 +1,75 @@
 \section{Results}
 \label{sec:results}
+
+\subsection{Map quality}
+We evaluate each map against the DTM at every \SI{0.25}{\metre} cell center on open ground in the region (about 57{,}000 points per region), reporting height RMSE and the mean absolute error of the slope angle.
+
+Sparser mapping hurts the grid's slope far more than the neural field's.
+At \SI{5}{\metre} spacing, height RMSE is about \SI{1}{\centi\metre} for both maps, and slope error is \ang{0.84}--\ang{0.95} for the grid and \ang{0.55}--\ang{0.85} for the neural field.
+At \SI{10}{\metre} the grid's slope error roughly doubles to \ang{1.8}--\ang{2.2}, while the neural field stays below \ang{0.9}.
+Height error is mixed. At \SI{20}{\metre} the two are within a few millimetres on flat and green, and the neural field is worse on sloped (\SI{5.7}{} versus \SI{4.5}{\centi\metre}).
+
+\Cref{fig:density} shows why.
+Binned by the number of mapping points in each cell, the grid's slope error peaks at 1--2 points per cell (\ang{2.6}--\ang{3.4}) and only matches the neural field above about 50 points.
+The neural field's slope error stays between \ang{0.5} and \ang{1.3} at every density, including empty cells.
+Sparse cells are common because the sensor sees no ground within \SI{1.8}{\metre} of itself and returns thin out quickly with range (\cref{fig:scans}).
+
+\Cref{fig:memory} compares error with memory at \SI{10}{\metre} spacing.
+For the same storage, the neural field has equal or lower height error in every region and lower slope error at every size.
+Counterintuitively, shrinking the grid cells makes slope worse, reaching \ang{8}--\ang{10} at \SI{0.125}{\metre}, because each cell holds fewer points.
+The default network (\SI{34}{\kibi\byte}) beats the default \SI{0.25}{\metre} grid (\SI{256}{\kibi\byte}) on both metrics at about an eighth of the memory.
+
+\begin{figure}[!tbp]
+  \centering
+  \includegraphics[width=\linewidth]{e1_density.pdf}
+  \caption{Height RMSE (top) and slope error (bottom), binned by the number of mapping points in each \SI{0.25}{\metre} cell.}
+  \label{fig:density}
+
+  \vspace{8pt}
+  \includegraphics[width=\linewidth]{e1_memory.pdf}
+  \caption{Map error versus memory at \SI{10}{\metre} mapping spacing.
+    Height RMSE (top) and slope error (bottom) against the DTM, per region.
+    Points are labeled by grid cell size (\si{\metre}) or network width.}
+  \label{fig:memory}
+\end{figure}
+
+\subsection{Registration}
+\Cref{fig:registration} shows the success rate against initial offset.
+With the neural field, registration succeeds in at least 97\% of trials in every region, at both spacings and all five offsets.
+With the grid, success falls as the offset grows, and much more at \SI{20}{\metre} spacing, reaching 53\% on flat and 23\% on sloped at the largest offset (\SI{4}{\metre}, \ang{20}).
+The neural field also converges faster, with a median of 10--17 iterations (\SIrange{0.03}{0.05}{\second}) against 20--74 for the grid (\SIrange{0.10}{0.35}{\second}).
+
+Success measures convergence, not accuracy, so \cref{tab:floor} also gives the median error against the true pose from the smallest offset.
+At \SI{5}{\metre} spacing the grid is slightly more accurate, by about \SI{1}{\centi\metre}; at \SI{20}{\metre} the neural field is more accurate on three of four regions.
+Adding \ang{0.1} of roll and pitch noise raises the translation error to \SIrange{7}{22}{\centi\metre} at \SI{5}{\metre} spacing for both maps, so in practice IMU tilt error, not the map, sets the accuracy.
+
+\begin{figure}[!tbp]
+  \centering
+  \includegraphics[width=\linewidth]{e2_registration.pdf}
+  \caption{Registration success rate against initial offset (horizontal distance and yaw), per region, for both maps at \SI{5}{\metre} and \SI{20}{\metre} mapping spacing.
+    A trial succeeds if it ends within \SI{5}{\centi\metre} and \ang{0.5} of the same scan's result from the smallest offset.}
+  \label{fig:registration}
+\end{figure}
+
+\begin{table}[!tbp]
+  \centering
+  \caption{Median translation error (\si{\centi\metre}) against the true pose from the smallest offset, with exact roll and pitch.}
+  \label{tab:floor}
+  \begin{tabular}{@{}lcccc@{}}
+    \toprule
+    & \multicolumn{2}{c}{\SI{5}{\metre} spacing} & \multicolumn{2}{c}{\SI{20}{\metre} spacing} \\
+    \cmidrule(lr){2-3} \cmidrule(l){4-5}
+    Region & Grid & Neural & Grid & Neural \\
+    \midrule
+    Flat   & 4.4 & 5.2 & 15.8 & 10.0 \\
+    Bumpy  & 1.9 & 2.7 & 13.1 & 9.5 \\
+    Green  & 4.2 & 5.5 & 11.5 & 9.2 \\
+    Sloped & 8.6 & 9.8 & 29.5 & 30.7 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Bumpy terrain is easiest to localize against and sloped terrain the hardest.
+Sloped has the highest error and the grid's lowest success rate.
+A uniform slope constrains $z$ but leaves translation along the contour essentially free.
+Noise in the grid's gradients adds slope that is not in the terrain, which likely causes many of its failures.

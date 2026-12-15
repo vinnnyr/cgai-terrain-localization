@@ -1,2 +1,76 @@
 \section{Method}
 \label{sec:method}
+
+\subsection{Ground Truth Preparation}
+The Midnight Sun Dataset has an aerially derived digital terrain map (DTM) at \SI{0.25}{\metre} resolution \cite{midnightsun}.
+We cropped the DTM to the golf course outline and removed areas labeled as vegetation.
+To simulate LiDAR returns and to register against the map, we need a continuous surface $h(x,y)$ with continuous gradients.
+We interpolate the grid with cubic convolution \cite{keys}, a local interpolant whose gradient is continuous across cell edges.
+
+\subsection{LiDAR Simulation}
+We simulate an Ouster OS1-32 Rev~7 LiDAR on a Clearpath Husky A200 UGV (wheelbase \SI{0.512}{\metre}, track \SI{0.555}{\metre}, from the official URDF).
+The sensor has 32 beams over $\pm$\ang{21.2}, spaced uniformly (an assumption, since the datasheet does not give the layout), 1024 azimuth columns and a \SI{90}{\metre} range.
+It sees no ground closer than \SI{1.8}{\metre}.
+
+For each pose, the Husky is placed on the terrain by fitting a least-squares plane through $h$ at its four wheel contacts, which gives $z$, roll and pitch; the sensor sits \SI{0.70}{\metre} above this plane.
+Each beam $\mathbf{p}(t) = \mathbf{o} + t\mathbf{d}$ is ray-marched against $h$: with $f(t) = p_z(t) - h(p_x(t), p_y(t))$, each step advances $t$ by $f/\sqrt{1+L^2}$, where $L$ bounds $\|\nabla h\|$ on the local \SI{8}{\metre} tile, so a step cannot cross the surface.
+Once $f \le 0$ the hit is bracketed and refined by bisection to \SI{1}{\milli\metre}.
+Gaussian range noise ($\sigma=\SI{3}{\centi\metre}$) is added to every return.
+In the example scan of \cref{fig:scans}, returns are dense near the robot and fall off by orders of magnitude with range.
+
+\begin{figure}[!tbp]
+  \centering
+  \includegraphics[width=0.8\linewidth]{lidar_scans.pdf}
+  \caption{Simulated LiDAR over the course.
+    (a)~Sampled robot positions on the DTM hillshade (30 mapping and 30 localization positions, 8 headings each).
+    (b)~One scan (16{,}231 points), colored by range.
+    (c)~Ground hits per scan versus range (\SI{5}{\metre} bins, log scale).}
+  \label{fig:scans}
+\end{figure}
+
+\subsection{Mapping}
+We use four \qtyproduct{60 x 60}{\metre} study regions on open ground (\cref{fig:regions}): \emph{flat}, \emph{bumpy}, \emph{sloped}, and a putting \emph{green}.
+In each, the robot scans from a \SI{5}{\metre} grid of positions at two headings, and the scans are placed in the world frame with noisy poses ($\sigma = \SI{2}{\centi\metre}$ per axis, \ang{0.1} in roll, pitch and yaw).
+Because the maps are built from simulated scans, the grid baseline differs from the ground truth used to generate them.
+Sparser mapping runs (\qtylist{10;20}{\metre}) are subsets of these positions.
+For localization, 30 scans per region are taken at random positions at least \SI{1.5}{\metre} from any mapping position.
+
+\begin{figure}[!tbp]
+  \centering
+  \includegraphics[width=0.85\linewidth]{study_regions.pdf}
+  \caption{Study regions.
+    (a)~The four \qtyproduct{60 x 60}{\metre} regions on the DTM hillshade.
+    (b)~Orthophoto of each region, with its relief and mean slope.}
+  \label{fig:regions}
+\end{figure}
+
+\subsection{Height map representations}
+Both maps are fit to the same mapping points $\{(x_k, y_k, z_k)\}$ and expose $h(x,y)$ and $\nabla h$.
+
+\paragraph{Grid.}
+Each \SI{0.25}{\metre} cell stores the mean $z_k$ of the points that fall in it.
+Empty cells are filled by linear interpolation over a Delaunay triangulation of the filled cells, or by nearest neighbor outside their convex hull.
+The grid covers the region plus a \SI{2}{\metre} margin, and $h$ is evaluated with the same cubic convolution as the ground truth.
+
+\paragraph{Neural field.}
+Inputs are scaled to $\mathbf{u} = 2(\mathbf{x} - \mathbf{x}_0)/S - 1 \in [-1,1]^2$, where $\mathbf{x}_0$ is the region corner and $S = \SI{60}{\metre}$.
+The network is a SIREN \cite{siren} with residual hidden layers:
+\begin{align}
+  \boldsymbol{\phi}_0 &= \sin\!\big(\omega_0 (W_0 \mathbf{u} + \mathbf{b}_0)\big), \\
+  \boldsymbol{\phi}_\ell &= \boldsymbol{\phi}_{\ell-1} + \tfrac{1}{\sqrt{\ell}} \sin\!\big(\omega_0 (W_\ell \boldsymbol{\phi}_{\ell-1} + \mathbf{b}_\ell)\big), \quad \ell = 1, 2, \\
+  h(\mathbf{x}) &= \mu_z + \sigma_z \big(\mathbf{w}^\top \boldsymbol{\phi}_2 + b\big),
+\end{align}
+with $\omega_0 = 15$, 64 hidden units, and SIREN initialization.
+$\mu_z$ and $\sigma_z$ are the mean and standard deviation of the mapping heights.
+We minimize the mean squared error on standardized heights, $(z_k - \mu_z)/\sigma_z$, for 3000 Adam steps \cite{adam} with batches of 8192 points and a learning rate of $10^{-3}$ on a cosine schedule.
+The gradient comes from automatic differentiation, $\nabla h = \sigma_z \tfrac{2}{S} \nabla_{\mathbf{u}} g$, where $g$ is the network output.
+
+\subsection{Registration}
+We solve \cref{eq:registration} for one scan at a time.
+Roll and pitch are held fixed at their IMU values, and points that leave the map are dropped from the cost.
+Every column of each residual's Jacobian except the $z$ column depends on $\nabla h(x_i', y_i')$, which the map supplies.
+We minimize with trust-region reflective least squares (SciPy \texttt{least\_squares}), optimizing the offset from the initial pose.
+
+Roll and pitch get $\mathcal{N}(0, \ang{0.1})$ noise to mimic the IMU.
+Initial poses are offset from the truth at five levels, from (\SI{0.25}{\metre}, \ang{1}) to (\SI{4}{\metre}, \ang{20}) in horizontal distance and yaw, plus \SI{0.1}{\metre} in $z$.
+A trial succeeds if it ends within \SI{5}{\centi\metre} and \ang{0.5} of the same scan's result from the smallest offset.
