@@ -19,7 +19,7 @@ __marimo__/
 data/raw/*
 !data/raw/.gitkeep
 data/derived/
-data/derived/
+data/processed/
 
 paper/sources/
 
