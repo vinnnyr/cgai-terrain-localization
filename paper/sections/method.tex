@@ -3,15 +3,9 @@
 
 \subsection{Ground Truth Preparation}
 The Midnight Sun Dataset has an aerially derived digital terrain map (DTM) at \SI{0.25}{\metre} resolution \cite{midnightsun}.
-Some minor preprocessing was conducted, such as cropping the DTM to the golf course outline, and removing areas labelled as vegetation, since the robot cannot drive there and the DTM under a canopy is interpolated rather than measured.
-From the grid, we needed to derive a continuous surface, so that we can have a surface that we can use to simulate lidar returns off of.
-We conduct cubic convolution following Keys \cite{keys} over global spline techniques because it actually passes through points, continuous gradients, and is relatively memory efficient.
-Because the kernel has $4 \times 4$ support, $h$ is undefined (NaN) wherever that neighborhood touches a no-data cell; we leave these regions undefined rather than inventing data, and the simulator treats them as off-map.
-% TODO (gaps):
-% - Why cubic convolution vs. bilinear: bilinear's gradient jumps at cell edges; registration needs a continuous \nabla h
-%   (tie back to "accuracy depends on how well the map represents \nabla h" in the Problem Statement).
-% - World (x,y) -> grid (row, col): half-cell offset (GeoTIFF origin is a cell corner), rows grow southward
-%   -> minus sign on \partial h / \partial y. One sentence or equation.
+Some minor preprocessing was conducted, such as cropping the DTM to the golf course outline, and removing areas labeled as vegetation. This is justified as the robot cannot drive there and the DTM under a canopy is interpolated rather than measured.
+To simulate LiDAR returns and to register against the map, we need a continuous surface $h(x,y)$ with continuous gradients.
+We interpolate the grid with cubic convolution \cite{keys}: unlike bilinear interpolation, its gradient is continuous across cell edges; unlike global splines, it uses only a local $4 \times 4$ neighborhood, so it is cheap in memory; and it is an interpolant, passing exactly through the DTM samples.
 
 \subsection{LiDAR Simulation}
 We simulate an Ouster OS1-32 LiDAR mounted on a Clearpath Husky A200 UGV (\cref{tab:sensor}).
@@ -23,14 +17,13 @@ Each beam $\mathbf{p}(t) = \mathbf{o} + t\mathbf{d}$ is ray-marched against $h$:
 Once $f \le 0$ the hit is bracketed and refined by bisection to \SI{1}{\milli\metre}.
 Gaussian range noise ($\sigma=\SI{3}{\centi\metre}$) is added to every return.
 \Cref{fig:scans} shows an example scan: returns are dense near the robot and fall off by orders of magnitude with range.
-% TODO (optional): cite datasheet/URDF URLs from sensor.py / husky.py.
 
 \begin{figure}[t]
   \centering
   \includegraphics[width=\linewidth]{lidar_scans.pdf}
   \caption{Simulated LiDAR over the course.
     (a)~Sampled robot positions on the DTM hillshade (30 mapping and 30 localization positions, 8 headings each).
-    (b)~One scan (16{,}231 points), coloured by range.
+    (b)~One scan (16{,}231 points), colored by range.
     (c)~Ground hits per scan versus range (\SI{5}{\metre} bins, log scale).}
   \label{fig:scans}
 \end{figure}
@@ -64,21 +57,59 @@ Gaussian range noise ($\sigma=\SI{3}{\centi\metre}$) is added to every return.
 \end{table}
 
 \subsection{Mapping}
-We use four \qtyproduct{60 x 60}{\metre} study regions on open ground: \emph{flat}, \emph{bumpy}, \emph{sloped}, and a putting \emph{green}.
+We use four \qtyproduct{60 x 60}{\metre} study regions on open ground (\cref{fig:regions}): \emph{flat}, \emph{bumpy}, \emph{sloped}, and a putting \emph{green}.
 In each, the robot scans from a \SI{5}{\metre} grid of positions at two headings, and the scans are placed in the world frame with noisy poses ($\sigma = \SI{2}{\centi\metre}$ per axis, \ang{0.1} in roll, pitch and yaw).
-
+Maps are thus built from simulated scans, the grid baseline is different than the ground truth we used to generate scans.
+Sparser mapping runs (\qtylist{10;20}{\metre}) are subsets of these positions.
 For localization, 30 scans per region are taken at random positions at least \SI{1.5}{\metre} from any mapping position.
 
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{study_regions.pdf}
+  \caption{Study regions.
+    (a)~The four \qtyproduct{60 x 60}{\metre} regions on the DTM hillshade.
+    (b)~Orthophoto of each region, with its relief and mean slope.}
+  \label{fig:regions}
+\end{figure}
+
 \subsection{Height map representations}
-% - GridMap detail: mean height of points per cell; empty cells filled by Delaunay-linear, nearest-neighbour
-%   outside the hull; then the SAME Keys bicubic as the ground truth (so it's grid vs. grid, fair comparison).
-% - Grid baseline: 0.25 m cells with bicubic interpolation (GridMap).
-% - Neural height field: a SIREN MLP (ω₀ = 15, 64 × 2) with inputs scaled to region-local [−1, 1], the loss, 3000 Adam steps, and gradients from
-%   autograd.
-% - Memory: how each map's storage is counted (float32 values), since the Results compare map size.
+Both maps are fit to the same mapping points $\{(x_k, y_k, z_k)\}$ and expose $h(x,y)$ and $\nabla h$.
+
+\paragraph{Grid.}
+Each \SI{0.25}{\metre} cell stores the mean $z_k$ of the points that fall in it.
+Empty cells are filled by linear interpolation over a Delaunay triangulation of the filled cells, or by nearest neighbor outside their convex hull.
+The grid covers the region plus a \SI{2}{\metre} margin, and $h$ is evaluated with the same cubic convolution as the ground truth.
+
+\paragraph{Neural field.}
+Inputs are scaled to $\mathbf{u} = 2(\mathbf{x} - \mathbf{x}_0)/S - 1 \in [-1,1]^2$, where $\mathbf{x}_0$ is the region corner and $S = \SI{60}{\metre}$.
+The network is a SIREN \cite{siren} with residual hidden layers:
+\begin{align}
+  \boldsymbol{\phi}_0 &= \sin\!\big(\omega_0 (W_0 \mathbf{u} + \mathbf{b}_0)\big), \\
+  \boldsymbol{\phi}_\ell &= \boldsymbol{\phi}_{\ell-1} + \tfrac{1}{\sqrt{\ell}} \sin\!\big(\omega_0 (W_\ell \boldsymbol{\phi}_{\ell-1} + \mathbf{b}_\ell)\big), \quad \ell = 1, 2, \\
+  h(\mathbf{x}) &= \mu_z + \sigma_z \big(\mathbf{w}^\top \boldsymbol{\phi}_2 + b\big),
+\end{align}
+with $\omega_0 = 15$, 64 hidden units, and SIREN initialization.
+$\mu_z$ and $\sigma_z$ are the mean and standard deviation of the mapping heights.
+We minimize the mean squared error on standardized heights, $(z_k - \mu_z)/\sigma_z$, for 3000 Adam steps \cite{adam} with batches of 8192 points and a learning rate of $10^{-3}$ on a cosine schedule.
+The gradient comes from automatic differentiation, $\nabla h = \sigma_z \tfrac{2}{S} \nabla_{\mathbf{u}} g$, where $g$ is the network output.
+
+\paragraph{Memory.}
+The grid stores $256^2 = 65{,}536$ heights (\SI{256}{\kibi\byte}).
+The network has 8577 weights and biases plus $\mu_z, \sigma_z$ (\SI{34}{\kibi\byte}).  \cref{fig:memory} sweeps grid cells of \qtylist{1;0.5;0.25;0.125}{\metre} and network widths of 16 to 128.
+
 \subsection{Registration}
-% - The residual r_i = z_i' − h(x_i', y_i') from the Problem Statement. Pose is (x, y, z, yaw), with roll and pitch taken from the IMU.
-% - The analytic Jacobian built from ∇h, solved with trust-region reflective least squares (register.py).
-% - Loss: rho(r) = r^2 (least_squares default 'linear') -- matches the Problem Statement; keep them in sync.
-% - Initialization / perturbation levels for the localization trials (e2_registration.py), and the success criterion.
-% - The JᵀJ smallest eigenvalue as an observability measure, which ties to the "which terrain is easiest" contribution.
+We solve \cref{eq:registration} for one scan at a time.
+Roll and pitch are held fixed at their IMU values, and points that leave the map are dropped from the cost.
+With $\mathbf{p}_i' = \mathbf{t} + R_z(\psi)\,Q\,\mathbf{p}_i$, where $Q$ is the roll--pitch rotation, the Jacobian row of residual $r_i$ is
+\begin{equation}
+  \frac{\partial r_i}{\partial(\tx, \ty, \tz, \psi)} =
+  \Big[\, -h_x,\; -h_y,\; 1,\; \tfrac{\partial z_i'}{\partial \psi} - h_x \tfrac{\partial x_i'}{\partial \psi} - h_y \tfrac{\partial y_i'}{\partial \psi} \,\Big],
+  \label{eq:jacobian}
+\end{equation}
+with $(h_x, h_y) = \nabla h(x_i', y_i')$ supplied by the map.
+We minimize with trust-region reflective least squares (SciPy \texttt{least\_squares}), optimizing the offset from the initial pose.
+
+Roll and pitch get $\mathcal{N}(0, \ang{0.1})$ noise to mimic the IMU.
+Initial poses are offset from the truth at  levels, from (\SI{0.25}{\metre}, \ang{1}) to (\SI{4}{\metre}, \ang{20}) in horizontal distance and yaw, plus \SI{0.1}{\metre} in $z$.
+A trial succeeds if it ends within \SI{5}{\centi\metre} and \ang{0.5} of the same scan's result from the smallest offset.
+Using the smallest eigenvalue (proxy for observability) of $J^\top J$ at the true pose, and its eigenvector gives the least-constrained direction.

@@ -1,8 +1,11 @@
 \section{Conclusion}
 \label{sec:conclusion}
 
-% Future work:
-% Real sensor noise
-% 3. can we bootstrap the map with "ground truth"
-% ntegrating the map likelihood into a particle filter fusing odometry, IMU and GNSS over continuous trajectories, following LocNDF's Monte Carlo localization.
-%
+When comparing both grid and neural height methods for simulated robot localization, we find that both maps represent height about equally well, but the neural field represents slope much better when the mapping data are sparse, at about an eighth of the memory.
+Because registration follows $\nabla h$, this difference matters: with the neural field, registration converged in at least 97\% of trials on every terrain, while with the grid it fell to 23\% on sloped ground at \SI{20}{\metre} mapping spacing.
+When both maps converge, the grid is about \SI{1}{\centi\metre} more accurate at dense spacing, and tilt error from the IMU dominates the error of both.
+Bumpy terrain is the easiest to localize against and uniformly sloped terrain the hardest.
+
+Future work should test the method on real scans with real sensor noise, rather than the Gaussian models used here.
+The map could also be initialized from survey data such as the DTM and then updated from the robot's own scans.
+Finally, the map likelihood could be used in a particle filter that fuses odometry, IMU and GNSS over continuous trajectories, as in the Monte Carlo localization of LocNDF \cite{LocNDF}.

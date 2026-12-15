@@ -7,8 +7,7 @@ Although RTK-GNSS is becoming more cost-effective and accessible in these indust
 As an additional input to sensor fusion, or as a backup to RTK-GNSS, other sensors such as LiDAR or a depth camera can be used to localize the robot.
 A terrain map can be built once over the first run, and used to localize the robot on subsequent runs.
 
-In sparse, featureless environments such as open-turf golf fairways, visual and LiDAR odometry and SLAM can degrade: there are few distinctive visual features, and the nearly planar geometry leaves the pose poorly constrained \cite{tuna2025informedconstrainedalignedfield}.
-% TODO: cite the visual-odometry half (few visual features); tuna2025 only covers LiDAR degeneracy
+In sparse, featureless environments such as open-turf golf fairways, LiDAR odometry and SLAM can degrade: there are few distinctive visual features, and the nearly planar geometry leaves the pose poorly constrained \cite{tuna2025informedconstrainedalignedfield}.
 The local topography, however, may still be distinctive enough to localize against.
 
 \subsection{Related Work}
@@ -36,7 +35,7 @@ We ask: does a neural $h$ give better registration than a grid-based one, and on
 In this paper, we study terrain-relative localization of an outdoor robot on a golf course using a neural height field.
 Our contributions are:
 \begin{itemize}
-  \item a simulator that uses ray marching to simulate a sparse LiDAR on a Husky robot over ground-truth terrain collected by an aerial lidar;
+  \item a simulator that uses ray marching to simulate a sparse LiDAR on a Husky robot over ground-truth terrain collected by an aerial LiDAR;
   \item a controlled comparison of registration on a neural height field versus a traditional grid-based height map;
   % TODO: name the registration metric here (final pose error, basin of convergence, or success rate)
   \item an analysis of which kinds of terrain are easiest to localize against.

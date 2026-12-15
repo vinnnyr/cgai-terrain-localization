@@ -1,10 +1,99 @@
 \section{Results}
 \label{sec:results}
-% 1. we should compare the parameter efficiency of all the pointclouds v.s. the NDF MLP v.s. the interpolated method
 
-% 3.5 Experimental protocol and metrics
-% - E1, map quality: mapping spacings of 5, 10 and 20 m. Height and slope error against the DTM on open ground, binned by points per cell, with the
-%   reason for binning that way: the sensor can't see the ground within about 1.8 m of itself.
-% - E1, memory: error vs. storage size.
-% - E2: initial pose offsets at 5 levels, noise on roll and pitch (0.1°), and a horizontal range cap of 30 m. Success means ending within 0.05 m and 0.5°
-%   of the smallest-offset result. Also the accuracy floor and timing.
+\subsection{Map quality}
+We evaluate each map against the DTM at every \SI{0.25}{\metre} cell center on open ground in the region (about 57{,}000 points per region), reporting height RMSE and the mean absolute error of the slope angle.
+
+\Cref{fig:spacing} shows error against mapping spacing.
+At \SI{5}{\metre} spacing the two maps are close: height RMSE is about \SI{1}{\centi\metre} for both, and slope error is \ang{0.84}--\ang{0.95} for the grid and \ang{0.55}--\ang{0.85} for the neural field.
+At \SI{10}{\metre} the grid's slope error roughly doubles to \ang{1.8}--\ang{2.2}, while the neural field stays below \ang{0.9}.
+Height error is less clear-cut: at \SI{20}{\metre} the two are within a few millimetres on flat and green, and the neural field is worse on sloped (\SI{5.7}{} versus \SI{4.5}{\centi\metre}).
+
+\Cref{fig:density} explains the gap in slope.
+Binned by the number of mapping points in each cell, the grid's slope error peaks at 1--2 points per cell (\ang{2.6}--\ang{3.4}) and only matches the neural field above about 50 points.
+The neural field's slope error stays between \ang{0.5} and \ang{1.3} at every density, including empty cells.
+Sparse cells are common: the sensor sees no ground within \SI{1.8}{\metre} of itself (\cref{tab:sensor}), and returns thin out quickly with range (\cref{fig:scans}).
+
+\Cref{fig:memory} compares error with memory at \SI{10}{\metre} spacing.
+For the same storage, the neural field has equal or lower height error in every region and lower slope error at every size.
+Shrinking the grid cells makes slope worse, not better, reaching \ang{8}--\ang{10} at \SI{0.125}{\metre}, because each cell holds fewer points.
+The default network (\SI{34}{\kibi\byte}) beats the default \SI{0.25}{\metre} grid (\SI{256}{\kibi\byte}) on both metrics at about an eighth of the memory.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{e1_spacing.pdf}
+  \caption{Height RMSE (top) and slope error (bottom) against mapping spacing, per region.}
+  \label{fig:spacing}
+\end{figure}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{e1_density.pdf}
+  \caption{Height RMSE (top) and slope error (bottom), binned by the number of mapping points in each \SI{0.25}{\metre} cell.}
+  \label{fig:density}
+\end{figure}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{e1_memory.pdf}
+  \caption{Map error versus memory at \SI{10}{\metre} mapping spacing.
+    Height RMSE (top) and slope error (bottom) against the DTM, per region.
+    Points are labeled by grid cell size (\si{\metre}) or network width.}
+  \label{fig:memory}
+\end{figure}
+
+\subsection{Registration}
+\Cref{fig:registration} shows the success rate against initial offset.
+With the neural field, registration succeeds in at least 97\% of trials in every region, at both spacings and all five offsets.
+With the grid, success falls as the offset grows, and much more at \SI{20}{\metre} spacing: at the largest offset (\SI{4}{\metre}, \ang{20}) it is 53\% on flat and 23\% on sloped.
+The neural field also converges faster, with a median of 10--17 iterations (\SIrange{0.03}{0.05}{\second}) against 20--74 for the grid (\SIrange{0.10}{0.35}{\second}).
+
+Success measures convergence, not accuracy, so \cref{tab:floor} also gives the median error against the true pose from the smallest offset.
+At \SI{5}{\metre} spacing the grid is slightly more accurate, by about \SI{1}{\centi\metre}; at \SI{20}{\metre} the neural field is more accurate on three of four regions.
+Adding \ang{0.1} of roll and pitch noise raises the translation error to \SIrange{7}{22}{\centi\metre} at \SI{5}{\metre} spacing for both maps, so in practice IMU tilt error, not the map, sets the accuracy.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{e2_registration.pdf}
+  \caption{Registration success rate against initial offset (horizontal distance and yaw), per region, for both maps at \SI{5}{\metre} and \SI{20}{\metre} mapping spacing.
+    A trial succeeds if it ends within \SI{5}{\centi\metre} and \ang{0.5} of the same scan's result from the smallest offset.}
+  \label{fig:registration}
+\end{figure}
+
+\begin{table}[t]
+  \centering
+  \caption{Median translation error (\si{\centi\metre}) against the true pose from the smallest offset, with exact roll and pitch.}
+  \label{tab:floor}
+  \begin{tabular}{@{}lcccc@{}}
+    \toprule
+    & \multicolumn{2}{c}{\SI{5}{\metre} spacing} & \multicolumn{2}{c}{\SI{20}{\metre} spacing} \\
+    \cmidrule(lr){2-3} \cmidrule(l){4-5}
+    Region & Grid & Neural & Grid & Neural \\
+    \midrule
+    Flat   & 4.4 & 5.2 & 15.8 & 10.0 \\
+    Bumpy  & 1.9 & 2.7 & 13.1 & 9.5 \\
+    Green  & 4.2 & 5.5 & 11.5 & 9.2 \\
+    Sloped & 8.6 & 9.8 & 29.5 & 30.7 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\subsection{Which terrain is easiest}
+Bumpy terrain is easiest to localize against and sloped terrain the hardest.
+Sloped has the highest error and the grid's lowest success rate.
+A uniform slope constrains $z$ but leaves translation along the contour almost free.
+The smallest eigenvalue of $J^\top J$ on the true terrain follows the same order (\cref{fig:observability}, top): it is highest on bumpy and lowest on sloped.
+Failed trials lie mostly along the corresponding eigenvector (\cref{fig:observability}, bottom), so failures happen in the least-constrained direction.
+
+On the maps, however, this eigenvalue is a poor guide.
+The grid has the largest eigenvalues, above those of the true terrain, yet it fails most often.
+Noise in the grid's gradients adds slope that is not in the terrain, which inflates $J^\top J$ without making the pose any better constrained.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{e2_observability.pdf}
+  \caption{Observability.
+    Top: smallest eigenvalue of $J^\top J$ at the true pose for each scan, per map and on the true terrain; bars are medians.
+    Bottom: for failed trials, the component of the final-pose deviation $\mathbf{d}$ along the least-constrained eigenvector $\mathbf{v}_{\min}$ against $\|\mathbf{d}\|$; points on the dotted line lie entirely along $\mathbf{v}_{\min}$.}
+  \label{fig:observability}
+\end{figure}
