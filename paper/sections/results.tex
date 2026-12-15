@@ -19,15 +19,13 @@ For the same storage, the neural field has equal or lower height error in every 
 Counterintuitively, shrinking the grid cells makes slope worse, reaching \ang{8}--\ang{10} at \SI{0.125}{\metre}, because each cell holds fewer points.
 The default network (\SI{34}{\kibi\byte}) beats the default \SI{0.25}{\metre} grid (\SI{256}{\kibi\byte}) on both metrics at about an eighth of the memory.
 
-\begin{figure}[t]
+\begin{figure}[!tbp]
   \centering
   \includegraphics[width=\linewidth]{e1_density.pdf}
   \caption{Height RMSE (top) and slope error (bottom), binned by the number of mapping points in each \SI{0.25}{\metre} cell.}
   \label{fig:density}
-\end{figure}
 
-\begin{figure}[t]
-  \centering
+  \vspace{8pt}
   \includegraphics[width=\linewidth]{e1_memory.pdf}
   \caption{Map error versus memory at \SI{10}{\metre} mapping spacing.
     Height RMSE (top) and slope error (bottom) against the DTM, per region.
@@ -45,7 +43,7 @@ Success measures convergence, not accuracy, so \cref{tab:floor} also gives the m
 At \SI{5}{\metre} spacing the grid is slightly more accurate, by about \SI{1}{\centi\metre}; at \SI{20}{\metre} the neural field is more accurate on three of four regions.
 Adding \ang{0.1} of roll and pitch noise raises the translation error to \SIrange{7}{22}{\centi\metre} at \SI{5}{\metre} spacing for both maps, so in practice IMU tilt error, not the map, sets the accuracy.
 
-\begin{figure}[t]
+\begin{figure}[!tbp]
   \centering
   \includegraphics[width=\linewidth]{e2_registration.pdf}
   \caption{Registration success rate against initial offset (horizontal distance and yaw), per region, for both maps at \SI{5}{\metre} and \SI{20}{\metre} mapping spacing.
@@ -53,7 +51,7 @@ Adding \ang{0.1} of roll and pitch noise raises the translation error to \SIrang
   \label{fig:registration}
 \end{figure}
 
-\begin{table}[t]
+\begin{table}[!tbp]
   \centering
   \caption{Median translation error (\si{\centi\metre}) against the true pose from the smallest offset, with exact roll and pitch.}
   \label{tab:floor}

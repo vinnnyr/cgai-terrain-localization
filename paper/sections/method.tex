@@ -18,9 +18,9 @@ Once $f \le 0$ the hit is bracketed and refined by bisection to \SI{1}{\milli\me
 Gaussian range noise ($\sigma=\SI{3}{\centi\metre}$) is added to every return.
 In the example scan of \cref{fig:scans}, returns are dense near the robot and fall off by orders of magnitude with range.
 
-\begin{figure}[t]
+\begin{figure}[!tbp]
   \centering
-  \includegraphics[width=\linewidth]{lidar_scans.pdf}
+  \includegraphics[width=0.8\linewidth]{lidar_scans.pdf}
   \caption{Simulated LiDAR over the course.
     (a)~Sampled robot positions on the DTM hillshade (30 mapping and 30 localization positions, 8 headings each).
     (b)~One scan (16{,}231 points), colored by range.
@@ -35,9 +35,9 @@ Because the maps are built from simulated scans, the grid baseline differs from 
 Sparser mapping runs (\qtylist{10;20}{\metre}) are subsets of these positions.
 For localization, 30 scans per region are taken at random positions at least \SI{1.5}{\metre} from any mapping position.
 
-\begin{figure}[t]
+\begin{figure}[!tbp]
   \centering
-  \includegraphics[width=\linewidth]{study_regions.pdf}
+  \includegraphics[width=0.85\linewidth]{study_regions.pdf}
   \caption{Study regions.
     (a)~The four \qtyproduct{60 x 60}{\metre} regions on the DTM hillshade.
     (b)~Orthophoto of each region, with its relief and mean slope.}
