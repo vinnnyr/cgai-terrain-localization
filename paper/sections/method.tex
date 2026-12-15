@@ -56,7 +56,7 @@ Gaussian range noise ($\sigma=\SI{3}{\centi\metre}$) is added to every return.
     Wheelbase                         & \SI{0.512}{\metre} \\
     Track width                       & \SI{0.555}{\metre} \\
     Wheel radius                      & \SI{0.165}{\metre} \\
-    Body ($L \times W \times H$)       & \SI{0.99 x 0.67 x 0.39}{\metre} \\
+    Body ($L \times W \times H$)       & \qtyproduct{0.99 x 0.67 x 0.39}{\metre} \\
     Sensor mount height above ground  & \SI{0.70}{\metre} \\
     Nearest ground return (flat)      & \SI{1.80}{\metre} \\
     \bottomrule
@@ -64,7 +64,7 @@ Gaussian range noise ($\sigma=\SI{3}{\centi\metre}$) is added to every return.
 \end{table}
 
 \subsection{Mapping}
-We use four \SI{60 x 60}{\metre} study regions on open ground: \emph{flat}, \emph{bumpy}, \emph{sloped}, and a putting \emph{green}.
+We use four \qtyproduct{60 x 60}{\metre} study regions on open ground: \emph{flat}, \emph{bumpy}, \emph{sloped}, and a putting \emph{green}.
 In each, the robot scans from a \SI{5}{\metre} grid of positions at two headings, and the scans are placed in the world frame with noisy poses ($\sigma = \SI{2}{\centi\metre}$ per axis, \ang{0.1} in roll, pitch and yaw).
 
 For localization, 30 scans per region are taken at random positions at least \SI{1.5}{\metre} from any mapping position.
