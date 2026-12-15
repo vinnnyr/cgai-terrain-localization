@@ -1,21 +1,84 @@
 \section{Method}
 \label{sec:method}
 
-% 1. I got the LiDAR Dataset from Midnight Sons
-% 2. DTM v.s. vegetation masking for "playable area"
-% 3. LiDAR SCAN sampling techinqiue
-% 	1. Cubic upsampling from DTM grid
-%
-% 	  1. What h(x, y) is for: why the simulator needs a continuous surface, not the grid.
-% 	  If we perform lidar sampling on a grid, we will get artifact-laden outputs and no where near real lidar scans. it is needed to upsample the relatively coarse grid we are using as ground truth to be smooth.
-% 	  2. How world (x, y) maps to grid coordinates, including the two traps (half-cell offset; rows grow southward → minus sign on ∂h/∂y).
-% 		the geotiff starts at a corner, so we have to account for grid starting at center (i likely wont write about this too mcuh, but might do equations here)
-% 	  3. Which interpolant you used and the three properties that made you pick it, with the citation.
-% 	  Cubic Convolution (keys 1981) over Bilinear or global Spline:
-% 		interpolator (actually passes through given points)
-% 	  	graidants cont
-% 		memory efficient (local4x4 grid)
-% 	  4. What happens near nodata, and why.
-% 		some gradients that have the points with nodata will not exist, we refuse to make up data. (i likely wont write aboiut this too much)
-% 	  5. How you tested it.
-% 		checked against planar functions, verified speed (i wont write about this too much here)
+\subsection{Ground Truth Preparation}
+The Midnight Sun Dataset has an aerially derived digital terrain map (DTM) at \SI{0.25}{\metre} resolution \cite{midnightsun}.
+Some minor preprocessing was conducted, such as cropping the DTM to the golf course outline, and removing areas labelled as vegetation, since the robot cannot drive there and the DTM under a canopy is interpolated rather than measured.
+From the grid, we needed to derive a continuous surface, so that we can have a surface that we can use to simulate lidar returns off of.
+We conduct cubic convolution following Keys \cite{keys} over global spline techniques because it actually passes through points, continuous gradients, and is relatively memory efficient.
+Because the kernel has $4 \times 4$ support, $h$ is undefined (NaN) wherever that neighborhood touches a no-data cell; we leave these regions undefined rather than inventing data, and the simulator treats them as off-map.
+% TODO (gaps):
+% - Why cubic convolution vs. bilinear: bilinear's gradient jumps at cell edges; registration needs a continuous \nabla h
+%   (tie back to "accuracy depends on how well the map represents \nabla h" in the Problem Statement).
+% - World (x,y) -> grid (row, col): half-cell offset (GeoTIFF origin is a cell corner), rows grow southward
+%   -> minus sign on \partial h / \partial y. One sentence or equation.
+
+\subsection{LiDAR Simulation}
+We simulate an Ouster OS1-32 LiDAR mounted on a Clearpath Husky A200 UGV (\cref{tab:sensor}).
+Sensor parameters follow the OS1 Rev~7 datasheet, except the beam layout, which the datasheet does not give and we assume uniform.
+Body dimensions follow Clearpath's specification, and the wheelbase, track and wheel radius follow the official Husky URDF; the sensor mount height is our choice.
+
+For each pose, the Husky is placed on the terrain by fitting a least-squares plane through $h$ at its four wheel contacts, which gives $z$, roll and pitch; the sensor sits \SI{0.70}{\metre} above this plane.
+Each beam $\mathbf{p}(t) = \mathbf{o} + t\mathbf{d}$ is ray-marched against $h$: with $f(t) = p_z(t) - h(p_x(t), p_y(t))$, each step advances $t$ by $f/\sqrt{1+L^2}$, where $L$ bounds $\|\nabla h\|$ on the local \SI{8}{\metre} tile, so a step cannot cross the surface.
+Once $f \le 0$ the hit is bracketed and refined by bisection to \SI{1}{\milli\metre}.
+Gaussian range noise ($\sigma=\SI{3}{\centi\metre}$) is added to every return.
+\Cref{fig:scans} shows an example scan: returns are dense near the robot and fall off by orders of magnitude with range.
+% TODO (optional): cite datasheet/URDF URLs from sensor.py / husky.py.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{lidar_scans.pdf}
+  \caption{Simulated LiDAR over the course.
+    (a)~Sampled robot positions on the DTM hillshade (30 mapping and 30 localization positions, 8 headings each).
+    (b)~One scan (16{,}231 points), coloured by range.
+    (c)~Ground hits per scan versus range (\SI{5}{\metre} bins, log scale).}
+  \label{fig:scans}
+\end{figure}
+
+\begin{table}[t]
+  \centering
+  \caption{Simulated LiDAR (Ouster OS1-32 Rev~7 preset) and robot (Clearpath Husky A200).}
+  \label{tab:sensor}
+  \begin{tabular}{@{}ll@{}}
+    \toprule
+    Parameter & Value \\
+    \midrule
+    \multicolumn{2}{@{}l}{\emph{LiDAR}} \\
+    Beams (channels)                  & 32 \\
+    Vertical FoV                      & \ang{+21.2} to \ang{-21.2} (\ang{42.4}) \\
+    Vertical beam spacing             & \ang{1.37} (uniform, assumed) \\
+    Horizontal FoV                    & \ang{360} \\
+    Azimuth columns per revolution    & 1024 (\ang{0.35}) \\
+    Maximum range                     & \SI{90}{\metre} \\
+    Range noise ($1\sigma$, Gaussian) & \SI{3}{\centi\metre} \\
+    \midrule
+    \multicolumn{2}{@{}l}{\emph{Robot}} \\
+    Wheelbase                         & \SI{0.512}{\metre} \\
+    Track width                       & \SI{0.555}{\metre} \\
+    Wheel radius                      & \SI{0.165}{\metre} \\
+    Body ($L \times W \times H$)       & \SI{0.99 x 0.67 x 0.39}{\metre} \\
+    Sensor mount height above ground  & \SI{0.70}{\metre} \\
+    Nearest ground return (flat)      & \SI{1.80}{\metre} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\subsection{Mapping}
+We use four \SI{60 x 60}{\metre} study regions on open ground: \emph{flat}, \emph{bumpy}, \emph{sloped}, and a putting \emph{green}.
+In each, the robot scans from a \SI{5}{\metre} grid of positions at two headings, and the scans are placed in the world frame with noisy poses ($\sigma = \SI{2}{\centi\metre}$ per axis, \ang{0.1} in roll, pitch and yaw).
+
+For localization, 30 scans per region are taken at random positions at least \SI{1.5}{\metre} from any mapping position.
+
+\subsection{Height map representations}
+% - GridMap detail: mean height of points per cell; empty cells filled by Delaunay-linear, nearest-neighbour
+%   outside the hull; then the SAME Keys bicubic as the ground truth (so it's grid vs. grid, fair comparison).
+% - Grid baseline: 0.25 m cells with bicubic interpolation (GridMap).
+% - Neural height field: a SIREN MLP (ω₀ = 15, 64 × 2) with inputs scaled to region-local [−1, 1], the loss, 3000 Adam steps, and gradients from
+%   autograd.
+% - Memory: how each map's storage is counted (float32 values), since the Results compare map size.
+\subsection{Registration}
+% - The residual r_i = z_i' − h(x_i', y_i') from the Problem Statement. Pose is (x, y, z, yaw), with roll and pitch taken from the IMU.
+% - The analytic Jacobian built from ∇h, solved with trust-region reflective least squares (register.py).
+% - Loss: rho(r) = r^2 (least_squares default 'linear') -- matches the Problem Statement; keep them in sync.
+% - Initialization / perturbation levels for the localization trials (e2_registration.py), and the success criterion.
+% - The JᵀJ smallest eigenvalue as an observability measure, which ties to the "which terrain is easiest" contribution.

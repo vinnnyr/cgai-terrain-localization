@@ -1,3 +1,10 @@
 \section{Results}
 \label{sec:results}
 % 1. we should compare the parameter efficiency of all the pointclouds v.s. the NDF MLP v.s. the interpolated method
+
+% 3.5 Experimental protocol and metrics
+% - E1, map quality: mapping spacings of 5, 10 and 20 m. Height and slope error against the DTM on open ground, binned by points per cell, with the
+%   reason for binning that way: the sensor can't see the ground within about 1.8 m of itself.
+% - E1, memory: error vs. storage size.
+% - E2: initial pose offsets at 5 levels, noise on roll and pitch (0.1°), and a horizontal range cap of 30 m. Success means ending within 0.05 m and 0.5°
+%   of the smallest-offset result. Also the accuracy floor and timing.
