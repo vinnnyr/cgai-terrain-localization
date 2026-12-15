@@ -1,8 +1,8 @@
 \section{Conclusion}
 \label{sec:conclusion}
 
-When comparing both grid and neural height methods for simulated robot localization, we find that both maps represent height about equally well, but the neural field represents slope much better when the mapping data are sparse, at about an eighth of the memory.
-Because registration follows $\nabla h$, this difference matters: with the neural field, registration converged in at least 97\% of trials on every terrain, while with the grid it fell to 23\% on sloped ground at \SI{20}{\metre} mapping spacing.
+In simulation, both maps represent height about equally well, but the neural field represents slope much better when the mapping data are sparse, at about an eighth of the memory.
+Because registration follows $\nabla h$, it converged in at least 97\% of trials on every terrain with the neural field, but fell to 23\% on sloped ground with the grid at \SI{20}{\metre} mapping spacing.
 When both maps converge, the grid is about \SI{1}{\centi\metre} more accurate at dense spacing, and tilt error from the IMU dominates the error of both.
 Bumpy terrain is the easiest to localize against and uniformly sloped terrain the hardest.
 

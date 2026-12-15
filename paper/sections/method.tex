@@ -3,20 +3,20 @@
 
 \subsection{Ground Truth Preparation}
 The Midnight Sun Dataset has an aerially derived digital terrain map (DTM) at \SI{0.25}{\metre} resolution \cite{midnightsun}.
-Some minor preprocessing was conducted, such as cropping the DTM to the golf course outline, and removing areas labeled as vegetation. This is justified as the robot cannot drive there and the DTM under a canopy is interpolated rather than measured.
+We cropped the DTM to the golf course outline and removed areas labeled as vegetation.
 To simulate LiDAR returns and to register against the map, we need a continuous surface $h(x,y)$ with continuous gradients.
-We interpolate the grid with cubic convolution \cite{keys}: unlike bilinear interpolation, its gradient is continuous across cell edges; unlike global splines, it uses only a local $4 \times 4$ neighborhood, so it is cheap in memory; and it is an interpolant, passing exactly through the DTM samples.
+We interpolate the grid with cubic convolution \cite{keys}, a local interpolant whose gradient is continuous across cell edges.
 
 \subsection{LiDAR Simulation}
-We simulate an Ouster OS1-32 LiDAR mounted on a Clearpath Husky A200 UGV (\cref{tab:sensor}).
-Sensor parameters follow the OS1 Rev~7 datasheet, except the beam layout, which the datasheet does not give and we assume uniform.
-Body dimensions follow Clearpath's specification, and the wheelbase, track and wheel radius follow the official Husky URDF; the sensor mount height is our choice.
+We simulate an Ouster OS1-32 Rev~7 LiDAR on a Clearpath Husky A200 UGV (wheelbase \SI{0.512}{\metre}, track \SI{0.555}{\metre}, from the official URDF).
+The sensor has 32 beams over $\pm$\ang{21.2}, spaced uniformly (an assumption, since the datasheet does not give the layout), 1024 azimuth columns and a \SI{90}{\metre} range.
+It sees no ground closer than \SI{1.8}{\metre}.
 
 For each pose, the Husky is placed on the terrain by fitting a least-squares plane through $h$ at its four wheel contacts, which gives $z$, roll and pitch; the sensor sits \SI{0.70}{\metre} above this plane.
 Each beam $\mathbf{p}(t) = \mathbf{o} + t\mathbf{d}$ is ray-marched against $h$: with $f(t) = p_z(t) - h(p_x(t), p_y(t))$, each step advances $t$ by $f/\sqrt{1+L^2}$, where $L$ bounds $\|\nabla h\|$ on the local \SI{8}{\metre} tile, so a step cannot cross the surface.
 Once $f \le 0$ the hit is bracketed and refined by bisection to \SI{1}{\milli\metre}.
 Gaussian range noise ($\sigma=\SI{3}{\centi\metre}$) is added to every return.
-\Cref{fig:scans} shows an example scan: returns are dense near the robot and fall off by orders of magnitude with range.
+In the example scan of \cref{fig:scans}, returns are dense near the robot and fall off by orders of magnitude with range.
 
 \begin{figure}[t]
   \centering
@@ -28,38 +28,10 @@ Gaussian range noise ($\sigma=\SI{3}{\centi\metre}$) is added to every return.
   \label{fig:scans}
 \end{figure}
 
-\begin{table}[t]
-  \centering
-  \caption{Simulated LiDAR (Ouster OS1-32 Rev~7 preset) and robot (Clearpath Husky A200).}
-  \label{tab:sensor}
-  \begin{tabular}{@{}ll@{}}
-    \toprule
-    Parameter & Value \\
-    \midrule
-    \multicolumn{2}{@{}l}{\emph{LiDAR}} \\
-    Beams (channels)                  & 32 \\
-    Vertical FoV                      & \ang{+21.2} to \ang{-21.2} (\ang{42.4}) \\
-    Vertical beam spacing             & \ang{1.37} (uniform, assumed) \\
-    Horizontal FoV                    & \ang{360} \\
-    Azimuth columns per revolution    & 1024 (\ang{0.35}) \\
-    Maximum range                     & \SI{90}{\metre} \\
-    Range noise ($1\sigma$, Gaussian) & \SI{3}{\centi\metre} \\
-    \midrule
-    \multicolumn{2}{@{}l}{\emph{Robot}} \\
-    Wheelbase                         & \SI{0.512}{\metre} \\
-    Track width                       & \SI{0.555}{\metre} \\
-    Wheel radius                      & \SI{0.165}{\metre} \\
-    Body ($L \times W \times H$)       & \qtyproduct{0.99 x 0.67 x 0.39}{\metre} \\
-    Sensor mount height above ground  & \SI{0.70}{\metre} \\
-    Nearest ground return (flat)      & \SI{1.80}{\metre} \\
-    \bottomrule
-  \end{tabular}
-\end{table}
-
 \subsection{Mapping}
 We use four \qtyproduct{60 x 60}{\metre} study regions on open ground (\cref{fig:regions}): \emph{flat}, \emph{bumpy}, \emph{sloped}, and a putting \emph{green}.
 In each, the robot scans from a \SI{5}{\metre} grid of positions at two headings, and the scans are placed in the world frame with noisy poses ($\sigma = \SI{2}{\centi\metre}$ per axis, \ang{0.1} in roll, pitch and yaw).
-Maps are thus built from simulated scans, the grid baseline is different than the ground truth we used to generate scans.
+Because the maps are built from simulated scans, the grid baseline differs from the ground truth used to generate them.
 Sparser mapping runs (\qtylist{10;20}{\metre}) are subsets of these positions.
 For localization, 30 scans per region are taken at random positions at least \SI{1.5}{\metre} from any mapping position.
 
@@ -93,23 +65,12 @@ $\mu_z$ and $\sigma_z$ are the mean and standard deviation of the mapping height
 We minimize the mean squared error on standardized heights, $(z_k - \mu_z)/\sigma_z$, for 3000 Adam steps \cite{adam} with batches of 8192 points and a learning rate of $10^{-3}$ on a cosine schedule.
 The gradient comes from automatic differentiation, $\nabla h = \sigma_z \tfrac{2}{S} \nabla_{\mathbf{u}} g$, where $g$ is the network output.
 
-\paragraph{Memory.}
-The grid stores $256^2 = 65{,}536$ heights (\SI{256}{\kibi\byte}).
-The network has 8577 weights and biases plus $\mu_z, \sigma_z$ (\SI{34}{\kibi\byte}).  \cref{fig:memory} sweeps grid cells of \qtylist{1;0.5;0.25;0.125}{\metre} and network widths of 16 to 128.
-
 \subsection{Registration}
 We solve \cref{eq:registration} for one scan at a time.
 Roll and pitch are held fixed at their IMU values, and points that leave the map are dropped from the cost.
-With $\mathbf{p}_i' = \mathbf{t} + R_z(\psi)\,Q\,\mathbf{p}_i$, where $Q$ is the roll--pitch rotation, the Jacobian row of residual $r_i$ is
-\begin{equation}
-  \frac{\partial r_i}{\partial(\tx, \ty, \tz, \psi)} =
-  \Big[\, -h_x,\; -h_y,\; 1,\; \tfrac{\partial z_i'}{\partial \psi} - h_x \tfrac{\partial x_i'}{\partial \psi} - h_y \tfrac{\partial y_i'}{\partial \psi} \,\Big],
-  \label{eq:jacobian}
-\end{equation}
-with $(h_x, h_y) = \nabla h(x_i', y_i')$ supplied by the map.
+Every column of each residual's Jacobian except the $z$ column depends on $\nabla h(x_i', y_i')$, which the map supplies.
 We minimize with trust-region reflective least squares (SciPy \texttt{least\_squares}), optimizing the offset from the initial pose.
 
 Roll and pitch get $\mathcal{N}(0, \ang{0.1})$ noise to mimic the IMU.
-Initial poses are offset from the truth at  levels, from (\SI{0.25}{\metre}, \ang{1}) to (\SI{4}{\metre}, \ang{20}) in horizontal distance and yaw, plus \SI{0.1}{\metre} in $z$.
+Initial poses are offset from the truth at five levels, from (\SI{0.25}{\metre}, \ang{1}) to (\SI{4}{\metre}, \ang{20}) in horizontal distance and yaw, plus \SI{0.1}{\metre} in $z$.
 A trial succeeds if it ends within \SI{5}{\centi\metre} and \ang{0.5} of the same scan's result from the smallest offset.
-Using the smallest eigenvalue (proxy for observability) of $J^\top J$ at the true pose, and its eigenvector gives the least-constrained direction.
