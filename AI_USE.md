@@ -35,5 +35,6 @@ assistant's contribution.
 | f36e87a | E2 figures from the full run (`e2_registration`, `e2_observability`; 525 s) | n/a | Ran the harness (also at `max_nfev` 100 for comparison: the higher cap removed 23 of 179 grid failures), checked the figures |
 | 7e84b86 | E2 final checks: smallest JtJ eigenvalue at the true pose with the ground-truth Terrain as the map; error vs. the true pose (median, p90) at the smallest and largest offset levels and the rp-sigma-0 floor, `data/processed/e2/absolute.json` | n/a (evaluation; my request) | Implemented it as a post-processing step on the existing results (same scans and subsample, asserted; the rest of results.json checked unchanged); my `register` computes JtJ |
 | 4b4225b | `e2_observability` figure with the "true terrain" column | n/a | Regenerated the figure, angled the labels |
+| 37a3f30 | README findings summary (overview, key results, figures, reproduce steps) | n/a | Wrote the summary from the paper's results and figures at my request |
 
 Skipped: checkpoint 7 (Open3D validation), dropped in the revised plan; noted as future work.
